@@ -2919,8 +2919,11 @@ void main() {
           'filas': [
             {'id': 'MB-0002', 'mensual': true, 'fecha': '2026-11-05', 'categoria': 'Servicios profesionales', 'nombre': 'Pago mensual',
              'proveedor': 'Contadora Ejemplo', 'mes': 'noviembre 2026', 'estado': 'Pendiente', 'espera': 0, 'monto': 450},
+            // A sueldo waits from the 1st, with the day it is due (1 Dec 2026, fincas 0109).
+            {'id': 'MB-0003', 'mensual': true, 'fecha': '2026-12-28', 'categoria': 'Personal', 'nombre': 'Sueldo',
+             'proveedor': 'Obed Ejemplo', 'mes': 'diciembre 2026', 'estado': 'Pendiente', 'espera': 0, 'monto': 1500, 'por_vencer': true},
           ],
-          'total': 1, 'hayMas': false,
+          'total': 2, 'hayMas': false,
         }), 200);
       }
       return responder(req);
@@ -2933,7 +2936,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Pago mensual · Contadora Ejemplo'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('S/ 450 · Pago mensual · noviembre 2026'), findsOneWidget);
+      expect(find.textContaining('S/ 450 · Pago mensual · noviembre 2026 · desde el'), findsOneWidget);
+      expect(find.textContaining('S/ 1,500 · Pago mensual · diciembre 2026 · vence el 28'), findsOneWidget);
       await tester.tap(find.text('Pago mensual · Contadora Ejemplo'));
       await tester.pumpAndSettle();
       // Where to transfer, as in Pagar gasto (18 Nov 2026).

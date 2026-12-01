@@ -1864,7 +1864,8 @@ class _FinanzasScreenState extends _ProcesoState<_FinanzasScreen> with _ReporteD
         detalle: [
           g['monto'] != null ? _soles(g['monto']) : 'Monto por confirmar',
           'Pago mensual · ${g['mes'] ?? ''}',
-          'desde el ${_fechaCorta(g['fecha'])}',
+          // Un sueldo se ve desde el 1 del mes, con el día en que vence (General Manager, 1 dic 2026).
+          g['por_vencer'] == true ? 'vence el ${_fechaCorta(g['fecha'])}' : 'desde el ${_fechaCorta(g['fecha'])}',
         ].join(' · '),
         fin: _estado(g),
         onTap: () async {
