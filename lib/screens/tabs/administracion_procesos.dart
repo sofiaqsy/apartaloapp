@@ -98,6 +98,7 @@ class _RegistrarState extends State<_Registrar> {
   Map<String, dynamic>? _comercial;
   Map<String, dynamic>? _logistica;
   Map<String, dynamic>? _finanzas;
+  Map<String, dynamic>? _personal; // sólo dueños (1 dic 2026)
   String? _error;
   Set<String>? _areas; // las áreas marcadas en Perfil; null mientras carga
   bool _cargado = false; // ya llegaron los resúmenes (hasta entonces cada tarjeta muestra su carga)
@@ -143,6 +144,8 @@ class _RegistrarState extends State<_Registrar> {
         // Finanzas es dinero: sólo para dueños (la base responde "solo_duenos" a los demás).
         final fin = de('finanzas');
         _finanzas = fin == null || fin['solo_duenos'] == true ? null : fin;
+        // Personal (General Manager, 1 dic 2026): el servidor sólo lo manda a los dueños.
+        _personal = de('personal');
       }
     });
   }
@@ -223,6 +226,17 @@ class _RegistrarState extends State<_Registrar> {
           indicadores: _finanzas == null ? null : _indicadoresFinanzas(_finanzas!),
           error: _error,
           onTap: () => _entrar(const _FinanzasScreen()),
+        )
+      ),
+      // Personal (General Manager, 1 dic 2026): el sueldo de cada mes de quienes trabajan en la empresa; sólo dueños.
+      (
+        'people',
+        _personal,
+        _TarjetaProceso(
+          titulo: 'Personal',
+          indicadores: _personal == null ? null : _indicadoresPersonal(_personal!),
+          error: _error,
+          onTap: () => _entrar(const _PersonalScreen()),
         )
       ),
     ];
@@ -412,6 +426,23 @@ List<_Indicador> _indicadoresFinanzas(Map<String, dynamic> f) {
         nota: '${cuantos(n(compras), 'solicitada', 'solicitadas')}'
             '${((f['sin_solicitar'] as num?) ?? 0) > 0 ? ' · ${f['sin_solicitar']} sin solicitar' : ''}'),
     _Indicador(Icons.receipt_long, _soles(v(gastos)), 'Gastos por pagar', tono: Colors.orange, nota: cuantos(n(gastos), 'gasto', 'gastos')),
+  ];
+}
+
+/// Personal (1 dic 2026): cuántas personas, sus sueldos del mes, el próximo día de pago y quién no tiene cuenta.
+List<_Indicador> _indicadoresPersonal(Map<String, dynamic> p) {
+  final n = (p['total'] as num?)?.toInt() ?? 0;
+  final sinCuenta = (p['sin_cuenta'] as num?)?.toInt() ?? 0;
+  final dia = (p['proximo_dia'] as num?)?.toInt();
+  final hoy = DateTime.now();
+  final mesPago = dia == null || dia >= hoy.day ? hoy.month : hoy.month % 12 + 1;
+  return [
+    _Indicador(Icons.badge_outlined, '$n', n == 1 ? 'Persona' : 'Personas', tono: Colors.teal, nota: 'con sueldo cada mes'),
+    _Indicador(Icons.payments_outlined, _soles(p['mensual'] ?? 0), 'Sueldos al mes', tono: Colors.blue, nota: 'los paga Finanzas'),
+    _Indicador(Icons.event_outlined, dia == null ? '-' : 'Día $dia', 'Próximo pago',
+        tono: Colors.purple, nota: dia == null ? 'sin sueldos' : _meses[mesPago - 1]),
+    _Indicador(Icons.account_balance_outlined, '$sinCuenta', 'Sin cuenta',
+        tono: Colors.orange, atencion: sinCuenta > 0, nota: sinCuenta == 0 ? 'todos con cuenta' : 'falta dónde transferir'),
   ];
 }
 
@@ -7252,3 +7283,132 @@ class _ElegirProductoState extends State<_ElegirProducto> {
 @visibleForTesting
 Future<void> abrirDetalleGastoParaPruebas(BuildContext context, Map<String, dynamic> gasto, {bool esDueno = true}) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _GastoDetalleScreen(gasto: gasto, esDueno: esDueno)));
+
+// ─── Personal ────────────────────────────────────────────────────────────────
+
+/// Personal (General Manager, 1 dic 2026: "please build the section of Personal to configure"; sólo dueños): quienes
+/// trabajan en la empresa con su sueldo de cada mes. Desde su día de pago, el sueldo espera en Finanzas (como el pago
+/// mensual de la contadora). Registrar personal pide nombre, sueldo, día, DNI, teléfono y la cuenta; cada persona abre
+/// el detalle de proveedor, donde se cambian sus datos, su cuenta, su sueldo y su día, o se deja de pagar.
+class _PersonalScreen extends StatefulWidget {
+  const _PersonalScreen();
+
+  @override
+  State<_PersonalScreen> createState() => _PersonalScreenState();
+}
+
+class _PersonalScreenState extends _ProcesoState<_PersonalScreen> {
+  @override
+  String get clave => 'personal';
+
+  static const _porPagina = 20;
+  final List<Map<String, dynamic>> _lista = [];
+  String _busqueda = '';
+  bool _cargandoLista = false;
+  bool _hayMas = true;
+  int? _total;
+  String? _errorLista;
+  int _pedido = 0; // descarta respuestas viejas si la búsqueda cambió
+  Timer? _espera;
+
+  @override
+  void dispose() {
+    _espera?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Future<void> cargar() async {
+    setState(() {
+      _lista.clear();
+      _hayMas = true;
+      _total = null;
+      _errorLista = null;
+      _cargandoLista = false;
+      _pedido++;
+    });
+    await Future.wait([super.cargar(), _mas()]);
+  }
+
+  void _buscar(String texto) {
+    _espera?.cancel();
+    _espera = Timer(const Duration(milliseconds: 300), () {
+      _busqueda = texto.trim();
+      cargar();
+    });
+  }
+
+  Future<void> _mas() async {
+    if (_cargandoLista || !_hayMas) return;
+    final pedido = _pedido;
+    setState(() => _cargandoLista = true);
+    final r = await AdministracionService.personal(q: _busqueda, desde: _lista.length);
+    if (!mounted || pedido != _pedido) return;
+    setState(() {
+      _cargandoLista = false;
+      if (r.isSuccess) {
+        _lista.addAll(((r.data!['personal'] as List?) ?? []).map(_mapa));
+        _hayMas = r.data!['hayMas'] == true;
+        _total = (r.data!['total'] as num?)?.toInt();
+      } else {
+        _errorLista = r.error;
+        _hayMas = false;
+      }
+    });
+  }
+
+  String _iniciales(String nombre) =>
+      nombre.trim().split(RegExp(r'\s+')).where((x) => x.isNotEmpty).take(2).map((x) => x[0].toUpperCase()).join();
+
+  /// "Día 5 · Cuenta 1234" o "Día 5 · sin cuenta".
+  String _detalle(Map<String, dynamic> p) {
+    final numero = '${p['cuenta'] ?? ''}';
+    final cuenta = numero.isEmpty
+        ? 'sin cuenta'
+        : '${_tiposCuenta[p['cuenta_tipo']] ?? 'Cuenta'} ${numero.length > 4 ? '··${numero.substring(numero.length - 4)}' : numero}';
+    return [if (p['dia'] != null) 'Día ${p['dia']}', cuenta].join(' · ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return pantalla('Personal', alFinal: _mas, (d) {
+      return [
+        _Acciones(acciones: [
+          (
+            Icons.person_add_alt_1,
+            _titulos['personal']!,
+            () => formulario('personal', subtitulo: 'Sueldo de cada mes · lo paga Finanzas'),
+          ),
+        ]),
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: TextField(
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar por nombre', border: OutlineInputBorder()),
+            textInputAction: TextInputAction.search,
+            onChanged: _buscar,
+          ),
+        ),
+        _encabezado('Personal', _total == null ? '' : '$_total'),
+        for (final p in _lista)
+          _Ficha(
+            inicio: _Insignia(_iniciales('${p['nombre'] ?? ''}'), tono: Colors.teal),
+            titulo: '${p['nombre'] ?? 'Sin nombre'}',
+            detalle: _detalle(p),
+            // El sueldo, pegado a la derecha junto a la flecha (información, no un botón).
+            fin: p['sueldo'] == null ? null : Text(_soles(p['sueldo']), style: const TextStyle(fontWeight: FontWeight.w600)),
+            // Su detalle: datos, cuenta, sueldo y día; ahí se cambian o se deja de pagar.
+            onTap: () async {
+              await _abrirPantalla<void>(context, _ProveedorDetalleScreen(id: '${p['id']}'));
+              if (mounted) cargar();
+            },
+          ),
+        if (_errorLista != null)
+          Padding(padding: const EdgeInsets.all(16), child: Text(_errorLista!, textAlign: TextAlign.center))
+        else if (_cargandoLista || _hayMas)
+          const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))
+        else if (_lista.isEmpty)
+          _vacio(_busqueda.isEmpty ? 'Todavía no hay personal. Toca Registrar personal.' : 'Nadie con ese nombre.'),
+      ];
+    });
+  }
+}

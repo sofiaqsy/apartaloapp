@@ -317,6 +317,20 @@ final Map<String, List<_Campo>> _formularios = {
         opciones: {'ahora': 'Finanzas lo paga', 'credito': 'A crédito (se paga después)'}, porDefecto: 'ahora'),
     const _Campo('fecha', 'Fecha', _Tipo.fecha, avanzado: true),
   ],
+  // Registrar personal (General Manager, 1 dic 2026): quien trabaja en la empresa con su sueldo de cada mes. Desde su
+  // día, el sueldo espera en Finanzas (categoría Personal). La cuenta es opcional (si se le paga en efectivo).
+  'personal': [
+    const _Campo('nombre', 'Nombre', _Tipo.texto),
+    const _Campo('monto', 'Sueldo cada mes (S/)', _Tipo.monto),
+    const _Campo('dia', 'Día de pago cada mes (1 a 28)', _Tipo.numero, ayuda: 'Desde ese día aparece en Finanzas para pagarlo'),
+    const _Campo('documento', 'DNI', _Tipo.texto, requerido: false),
+    const _Campo('telefono', 'Teléfono', _Tipo.texto, requerido: false),
+    const _Campo('tipoCuenta', 'Cuenta para transferir', _Tipo.opcion,
+        opciones: {'bank_account': 'Cuenta', 'cci': 'CCI', 'phone_wallet': 'Yape o Plin'}, porDefecto: 'bank_account'),
+    _Campo('banco', 'Banco', _Tipo.texto, requerido: false, visibleSi: (v) => v['tipoCuenta'] != 'phone_wallet'),
+    const _Campo('numero', 'Número de cuenta', _Tipo.texto, requerido: false, ayuda: 'Vacío si se le paga en efectivo'),
+    const _Campo('titular', 'Titular (si es otra persona)', _Tipo.texto, requerido: false),
+  ],
   // Al editar una cuenta, la anterior queda archivada (nunca se borra) y se guarda la nueva.
   'cuentaProveedor': [
     const _Campo('tipo', 'Tipo', _Tipo.opcion, opciones: _tiposCuenta, porDefecto: 'bank_account'),
@@ -374,6 +388,7 @@ const _titulos = {
   'rechazarAdelanto': 'Rechazar adelanto',
   'proveedor': 'Registrar proveedor',
   'proveedorFinanzas': 'Registrar proveedor',
+  'personal': 'Registrar personal',
   'editarGasto': 'Editar gasto',
   'entrega': 'Registrar compra',
   'precio': 'Poner precio a la compra',
@@ -400,6 +415,7 @@ const _hecho = {
   'rechazarAdelanto': 'Adelanto rechazado',
   'proveedor': 'Proveedor registrado ✓',
   'proveedorFinanzas': 'Proveedor registrado ✓ Con su cuenta para transferir',
+  'personal': 'Personal registrado ✓ Su sueldo espera en Finanzas desde su día',
   'editarGasto': 'Gasto actualizado ✓',
   'entrega': 'Compra registrada ✓',
   'precio': 'Precio puesto ✓ Lo que falta queda por pagar',

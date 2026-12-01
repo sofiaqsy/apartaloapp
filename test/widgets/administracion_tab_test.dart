@@ -128,6 +128,7 @@ void main() {
             {'area': 'production', 'name': 'Producción', 'role': 'member', 'principal': false},
             {'area': 'commercial', 'name': 'Comercial', 'role': 'member', 'principal': false},
             {'area': 'finance', 'name': 'Finanzas', 'role': 'member', 'principal': false},
+            {'area': 'people', 'name': 'Personal', 'role': 'member', 'principal': false},
           ],
         ],
         'area': 'fulfillment',
@@ -404,9 +405,20 @@ void main() {
         'revision': {'humedad': 12.5, 'rendimiento': null}, 'registrado_por': 'misael@x', 'compra': null, 'pagos': [],
       }}), 200);
     }
+    // Personal (1 Dec 2026): the list, 20 at a time, only for owners.
+    if (p.endsWith('/personal')) {
+      return http.Response(jsonEncode({
+        'personal': [
+          {'id': 'P-0050', 'nombre': 'Ana Ejemplo', 'dia': 5, 'sueldo': 1200, 'cuenta_tipo': 'bank_account', 'cuenta': '191-0000000-0-12'},
+          {'id': 'P-0051', 'nombre': 'Beto Ejemplo', 'dia': 15, 'sueldo': 900},
+        ],
+        'total': 2, 'hayMas': false,
+      }), 200);
+    }
     if (p.endsWith('/procesos')) {
       final dueno = esDuenoMock;
       return http.Response(jsonEncode({
+        if (dueno) 'personal': {'total': 2, 'mensual': 2100, 'sin_cuenta': 1, 'proximo_dia': 5, 'personal': []},
         'compras': {
           'mes': {'recibidos': 2, 'kg': 130}, 'ultimo': '2026-11-03', 'sin_precio': {'n': 1, 'kg': 100},
           'por_pagar': dueno ? {'n': 1, 'total': 300} : null, 'adelantos': {'n': 1, 'saldo': 1500},
@@ -1834,6 +1846,42 @@ void main() {
     expect('${body['dia']}', '5');
     expect('${body['monto']}', '450');
     expect(body.containsKey('rol'), isFalse);
+  });
+
+  testWidgets('Personal (1 Dec 2026): owners see the card, the staff with sueldo and day, and Registrar personal', (tester) async {
+    marcadas = ['finance', 'people'];
+    addTearDown(() => marcadas = ['farm', 'sourcing', 'production', 'commercial', 'fulfillment', 'finance']);
+    await abrir(tester, rol: 'owner');
+    await tester.scrollUntilVisible(find.text('Personal'), 200, scrollable: find.byType(Scrollable).last);
+    for (final t in ['Personal', 'Sueldos al mes', 'S/ 2,100']) {
+      expect(find.text(t), findsWidgets, reason: t);
+    }
+    await http.runWithClient(() async {
+      await tester.tap(find.text('Personal').first);
+      await tester.pumpAndSettle();
+      // The list: name, day and account (only its last digits), and the sueldo at the right edge.
+      for (final t in ['Ana Ejemplo', 'Día 5 · Cuenta ··0-12', 'S/ 1,200', 'Beto Ejemplo', 'Día 15 · sin cuenta', 'S/ 900']) {
+        expect(find.text(t), findsOneWidget, reason: t);
+      }
+      await tester.tap(find.text('Registrar personal'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sueldo de cada mes · lo paga Finanzas'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, 'Nombre'), 'Carla Ejemplo');
+      await tester.enterText(find.widgetWithText(TextField, 'Sueldo cada mes (S/)'), '1300');
+      await tester.enterText(find.widgetWithText(TextField, 'Día de pago cada mes (1 a 28)'), '10');
+      await tester.scrollUntilVisible(find.widgetWithText(TextField, 'Número de cuenta (opcional)'), 120,
+          scrollable: find.ancestor(of: find.widgetWithText(TextField, 'Nombre'), matching: find.byType(Scrollable)).first);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Número de cuenta (opcional)'), '191-1111111-0-00');
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+    }, () => MockClient((req) async => responder(req)));
+    final body = jsonDecode(pedidos.lastWhere((r) => r.url.path.endsWith('/registrar/personal')).body);
+    expect(body['nombre'], 'Carla Ejemplo');
+    expect('${body['monto']}', '1300');
+    expect('${body['dia']}', '10');
+    expect(body['tipoCuenta'], 'bank_account');
+    expect(body['numero'], '191-1111111-0-00');
   });
 
   testWidgets('Finca: a gasto a crédito is registered, shows A crédito, and Solicitar pago sends it to Finanzas (19 Nov 2026)', (tester) async {

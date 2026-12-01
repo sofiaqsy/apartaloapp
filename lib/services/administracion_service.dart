@@ -227,6 +227,10 @@ class AdministracionService {
   /// Los dueños, para "Quién aporta" en Registrar inversión ({aportantes}).
   static Future<ApiResponse<Map<String, dynamic>>> aportantes() => _get('finca/aportantes');
 
+  /// Personal (1 dic 2026, sólo dueños): de 20 en 20, con búsqueda por nombre ({personal, total, hayMas}).
+  static Future<ApiResponse<Map<String, dynamic>>> personal({String q = '', int desde = 0}) =>
+      _get('personal?offset=$desde&limit=20${q.isEmpty ? '' : '&q=${Uri.encodeQueryComponent(q)}'}');
+
   static Future<ApiResponse<Map<String, dynamic>>> gastosArea(String area, {int desde = 0}) =>
       _get('gastos-area?area=${Uri.encodeComponent(area)}&offset=$desde&limit=20');
 
