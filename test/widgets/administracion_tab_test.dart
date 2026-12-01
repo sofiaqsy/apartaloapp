@@ -2976,6 +2976,37 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Finanzas opens Pendientes with one request, not page after page (1 Dec 2026)', (tester) async {
+    Future<http.Response> unaVez(http.Request req) async {
+      if (req.url.path.endsWith('/finanzas/pendientes')) {
+        pedidos.add(req);
+        final out = <String, dynamic>{};
+        for (final t in ['compras', 'gastos', 'adelantos']) {
+          final lista = await responder(http.Request('GET', req.url.replace(path: req.url.path.replaceFirst('pendientes', 'lista'),
+              queryParameters: {'tipo': t, 'offset': '0', 'limit': '20'})));
+          out[t] = jsonDecode(lista.body)['filas'];
+        }
+        return http.Response(jsonEncode(out), 200);
+      }
+      return responder(req);
+    }
+
+    await abrir(tester, rol: 'owner');
+    await tester.scrollUntilVisible(find.text('Finanzas'), 200, scrollable: find.byType(Scrollable).last);
+    pedidos.clear();
+    await http.runWithClient(() async {
+      await tester.tap(find.text('Finanzas'));
+      await tester.pumpAndSettle();
+    }, () => MockClient(unaVez));
+    expect(pedidos.where((r) => r.url.path.endsWith('/finanzas/pendientes')).length, 1);
+    // The three lists inside the mock are read once each; the app itself asks no page of 20.
+    expect(pedidos.where((r) => r.url.path.endsWith('/finanzas/lista')).length, 3);
+    for (final t in ['Pendiente', 'Urgente', 'Pagado']) {
+      expect(find.text(t), findsWidgets, reason: t);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Finanzas keeps the last month with Pendiente, Urgente or Pagado, and a paid row has no Pagar', (tester) async {
     await abrir(tester, rol: 'owner');
     await entrarFinanzas(tester);

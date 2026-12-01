@@ -1268,7 +1268,21 @@ class _FinanzasScreenState extends _ProcesoState<_FinanzasScreen> with _ReporteD
     if (_cargandoPend) return;
     _cargandoPend = true;
     final vuelta = _vuelta;
-    await Future.wait([for (var i = 0; i < 3; i++) _todas(i)]);
+    // Las tres listas en una sola respuesta (General Manager, 1 dic 2026: "the first charge is really slow"); antes se
+    // pedían de 20 en 20, una página después de otra. Si el servidor no la tiene todavía, como antes.
+    final r = await AdministracionService.finanzasPendientes();
+    if (!mounted || vuelta != _vuelta) return;
+    if (r.isSuccess && _tipos.every((t) => r.data?[t] is List)) {
+      for (var i = 0; i < 3; i++) {
+        _filas[i]
+          ..clear()
+          ..addAll(_lista(r.data![_tipos[i]]));
+        _hayMas[i] = false;
+        _errores[i] = null;
+      }
+    } else {
+      await Future.wait([for (var i = 0; i < 3; i++) _todas(i)]);
+    }
     if (vuelta == _vuelta) _cargandoPend = false;
     if (!mounted || vuelta != _vuelta) return;
     // Una compra pagada sólo con adelantos no es de Finanzas: no salió dinero, sólo se actualizó en Compras (General

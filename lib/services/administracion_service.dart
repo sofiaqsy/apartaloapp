@@ -234,6 +234,9 @@ class AdministracionService {
   /// Registrar personal (1 dic 2026): quienes del equipo todavía no están en Personal ({equipo: [{id, nombre}]}).
   static Future<ApiResponse<Map<String, dynamic>>> personalCandidatos() => _get('personal/candidatos');
 
+  /// Finanzas → Pendientes en una sola respuesta (1 dic 2026): {compras, gastos, adelantos}, cada lista entera.
+  static Future<ApiResponse<Map<String, dynamic>>> finanzasPendientes() => _get('finanzas/pendientes');
+
   static Future<ApiResponse<Map<String, dynamic>>> gastosArea(String area, {int desde = 0}) =>
       _get('gastos-area?area=${Uri.encodeComponent(area)}&offset=$desde&limit=20');
 
