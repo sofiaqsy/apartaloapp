@@ -405,6 +405,10 @@ void main() {
         'revision': {'humedad': 12.5, 'rendimiento': null}, 'registrado_por': 'misael@x', 'compra': null, 'pagos': [],
       }}), 200);
     }
+    // Registrar personal (1 Dec 2026): the team members who are not in Personal yet.
+    if (p.endsWith('/personal/candidatos')) {
+      return http.Response(jsonEncode({'equipo': [{'id': 'u-carla', 'nombre': 'Carla Ejemplo'}, {'id': 'u-dario', 'nombre': 'Dario Ejemplo'}]}), 200);
+    }
     // Personal (1 Dec 2026): the list, 20 at a time, only for owners.
     if (p.endsWith('/personal')) {
       return http.Response(jsonEncode({
@@ -1866,18 +1870,23 @@ void main() {
       await tester.tap(find.text('Registrar personal'));
       await tester.pumpAndSettle();
       expect(find.text('Sueldo de cada mes · lo paga Finanzas'), findsOneWidget);
-      await tester.enterText(find.widgetWithText(TextField, 'Nombre'), 'Carla Ejemplo');
+      // The person is chosen from the team (their app account); the name is never typed.
+      expect(find.widgetWithText(TextField, 'Nombre'), findsNothing);
+      expect(find.text('Dario Ejemplo'), findsOneWidget);
+      await tester.tap(find.text('Carla Ejemplo'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextField, 'Sueldo cada mes (S/)'), '1300');
       await tester.enterText(find.widgetWithText(TextField, 'Día de pago cada mes (1 a 28)'), '10');
       await tester.scrollUntilVisible(find.widgetWithText(TextField, 'Número de cuenta (opcional)'), 120,
-          scrollable: find.ancestor(of: find.widgetWithText(TextField, 'Nombre'), matching: find.byType(Scrollable)).first);
+          scrollable: find.ancestor(of: find.widgetWithText(TextField, 'Sueldo cada mes (S/)'), matching: find.byType(Scrollable)).first);
       await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextField, 'Número de cuenta (opcional)'), '191-1111111-0-00');
       await tester.tap(find.text('Guardar'));
       await tester.pumpAndSettle();
     }, () => MockClient((req) async => responder(req)));
     final body = jsonDecode(pedidos.lastWhere((r) => r.url.path.endsWith('/registrar/personal')).body);
-    expect(body['nombre'], 'Carla Ejemplo');
+    expect(body['perfilId'], 'u-carla');
+    expect(body.containsKey('nombre'), isFalse);
     expect('${body['monto']}', '1300');
     expect('${body['dia']}', '10');
     expect(body['tipoCuenta'], 'bank_account');

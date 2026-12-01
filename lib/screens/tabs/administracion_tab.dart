@@ -320,11 +320,13 @@ final Map<String, List<_Campo>> _formularios = {
   // Registrar personal (General Manager, 1 dic 2026): quien trabaja en la empresa con su sueldo de cada mes. Desde su
   // día, el sueldo espera en Finanzas (categoría Personal). La cuenta es opcional (si se le paga en efectivo).
   'personal': [
-    const _Campo('nombre', 'Nombre', _Tipo.texto),
+    // La persona es alguien del equipo, con su cuenta en la app (General Manager, 1 dic 2026: "each personal should have
+    // an account here ... not necessary ask for the Name"); las opciones son quienes todavía no están en Personal.
+    const _Campo('perfilId', 'Persona del equipo', _Tipo.opcion),
     const _Campo('monto', 'Sueldo cada mes (S/)', _Tipo.monto),
     const _Campo('dia', 'Día de pago cada mes (1 a 28)', _Tipo.numero, ayuda: 'Desde ese día aparece en Finanzas para pagarlo'),
     const _Campo('documento', 'DNI', _Tipo.texto, requerido: false),
-    const _Campo('telefono', 'Teléfono', _Tipo.texto, requerido: false),
+    const _Campo('telefono', 'Teléfono', _Tipo.texto, requerido: false, ayuda: 'Vacío: el de su cuenta en la app'),
     const _Campo('tipoCuenta', 'Cuenta para transferir', _Tipo.opcion,
         opciones: {'bank_account': 'Cuenta', 'cci': 'CCI', 'phone_wallet': 'Yape o Plin'}, porDefecto: 'bank_account'),
     _Campo('banco', 'Banco', _Tipo.texto, requerido: false, visibleSi: (v) => v['tipoCuenta'] != 'phone_wallet'),

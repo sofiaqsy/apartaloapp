@@ -7357,6 +7357,28 @@ class _PersonalScreenState extends _ProcesoState<_PersonalScreen> {
     });
   }
 
+  /// Registrar personal: primero quienes del equipo todavía no están en Personal; se elige uno (no se escribe el nombre).
+  Future<void> _registrar() async {
+    final r = await AdministracionService.personalCandidatos();
+    if (!mounted) return;
+    final equipo = ((r.data?['equipo'] as List?) ?? []).map(_mapa).toList();
+    if (!r.isSuccess || equipo.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+            content: Text(!r.isSuccess
+                ? (r.error ?? 'No se pudo cargar el equipo.')
+                : 'Todo el equipo ya está en Personal. Para alguien nuevo, primero invítalo (menú → Invitar persona).')));
+      return;
+    }
+    if (await _abrirFormulario(context, 'personal',
+            subtitulo: 'Sueldo de cada mes · lo paga Finanzas',
+            opciones: {'perfilId': {for (final p in equipo) '${p['id']}': '${p['nombre']}'}}) &&
+        mounted) {
+      cargar();
+    }
+  }
+
   String _iniciales(String nombre) =>
       nombre.trim().split(RegExp(r'\s+')).where((x) => x.isNotEmpty).take(2).map((x) => x[0].toUpperCase()).join();
 
@@ -7377,7 +7399,7 @@ class _PersonalScreenState extends _ProcesoState<_PersonalScreen> {
           (
             Icons.person_add_alt_1,
             _titulos['personal']!,
-            () => formulario('personal', subtitulo: 'Sueldo de cada mes · lo paga Finanzas'),
+            _registrar,
           ),
         ]),
         Padding(
