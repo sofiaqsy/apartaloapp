@@ -5356,6 +5356,20 @@ class _ProduccionScreenState extends _ProcesoState<_ProduccionScreen> with _Prov
             _titulos['gasto']!, // el mismo nombre en cada proceso; el área va fija (General Manager, 3 nov 2026)
             () => formulario('gasto', fijos: const {'area': 'production'}, subtitulo: 'Área: Producción')
           ),
+          // Registrar proveedor (General Manager, 1 dic 2026), como en Finca y Comercialización: queda en el área
+          // Producción (su pestaña Proveedores), con "Proveedor de insumos" ya elegido.
+          (
+            Icons.person_add_alt_1,
+            _titulos['proveedor']!,
+            () async {
+              if (await _abrirFormulario(context, 'proveedor',
+                      fijos: const {'area': 'production'}, subtitulo: 'Área: Producción', iniciales: const {'rol': 'supplier'}) &&
+                  mounted) {
+                cargar();
+                recargarProveedores();
+              }
+            }
+          ),
         ]),
         // Lo que se está tostando, con su contador, debajo de los dos botones y en cualquier pestaña: al iniciar un
         // tueste la persona se queda en Producción y lo ve en marcha (General Manager, 5 nov 2026).

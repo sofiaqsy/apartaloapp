@@ -1619,6 +1619,9 @@ void main() {
     await http.runWithClient(() async {
       await tester.tap(find.text('Producción'));
       await tester.pumpAndSettle();
+      // Three buttons since Registrar proveedor (1 Dec 2026): the list starts lower.
+      await tester.scrollUntilVisible(find.text('L-1'), 200, scrollable: find.byType(Scrollable).last);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('L-1'));
       await tester.pumpAndSettle();
     }, () => MockClient((req) async => responder(req)));
@@ -2555,6 +2558,26 @@ void main() {
     expect(body['nombre'], 'Imprenta Uno');
     expect(body['rol'], 'supplier');
     expect(body['area'], 'commercial');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Producción: Registrar proveedor puts the provider in Producción (1 Dec 2026)', (tester) async {
+    await abrir(tester, rol: 'staff');
+    await http.runWithClient(() async {
+      await tester.tap(find.text('Producción'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Registrar proveedor'));
+      await tester.pumpAndSettle();
+      expect(find.text('Área: Producción'), findsOneWidget);
+      expect(find.text('Vende'), findsNothing); // Proveedor de insumos comes chosen
+      await tester.enterText(find.widgetWithText(TextField, 'Nombre'), 'Tostadora Uno');
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+    }, () => MockClient((req) async => responder(req)));
+    final body = jsonDecode(pedidos.lastWhere((r) => r.url.path.endsWith('/registrar/proveedor')).body) as Map;
+    expect(body['nombre'], 'Tostadora Uno');
+    expect(body['rol'], 'supplier');
+    expect(body['area'], 'production');
     expect(tester.takeException(), isNull);
   });
 
