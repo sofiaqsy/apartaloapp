@@ -1909,7 +1909,9 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
           final nuevoSubtotal = _productosEnriquecidos!
               .fold(0.0, (s, p) => s + ((p['subtotal'] as num?)?.toDouble() ?? 0));
           final costoEnvio = (widget.pedido['costoEnvio'] ?? 0).toDouble();
-          widget.pedido['total'] = nuevoSubtotal + costoEnvio;
+          // El descuento se mantiene (7 dic 2026), nunca más que los productos.
+          final descuento = (widget.pedido['descuento'] as num? ?? 0).toDouble();
+          widget.pedido['total'] = nuevoSubtotal + costoEnvio - (descuento < nuevoSubtotal ? descuento : nuevoSubtotal);
         }
       });
       widget.onActualizado();
@@ -1946,7 +1948,11 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
 
   Widget _buildResumenCostos(double total) {
     final costoEnvio = (widget.pedido['costoEnvio'] ?? 0).toDouble();
-    final subtotal = total - costoEnvio;
+    // El descuento del pedido (General Manager, 7 dic 2026: "add the info about the discount"): total = subtotal +
+    // delivery - descuento. Antes el subtotal se calculaba como total - delivery y el descuento no se veía.
+    final descuento = (widget.pedido['descuento'] as num? ?? 0).toDouble();
+    final cupon = '${widget.pedido['cupon'] ?? ''}'.trim();
+    final subtotal = total - costoEnvio + descuento;
     return Column(
       children: [
         // Subtotal — línea discreta
@@ -1959,6 +1965,30 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                 style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
           ]),
         ),
+        // Descuento: información, una línea discreta como el subtotal (no es un botón).
+        if (descuento > 0) ...[
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(children: [
+              Icon(Icons.sell_outlined, size: 14, color: Colors.green.shade700),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  cupon.isNotEmpty
+                      ? 'Descuento · cupón $cupon'
+                      : subtotal > 0
+                          ? 'Descuento · ${(100 * descuento / subtotal).toStringAsFixed((100 * descuento / subtotal) % 1 == 0 ? 0 : 1)}%'
+                          : 'Descuento',
+                  style: TextStyle(fontSize: 13, color: Colors.green.shade800),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Text('- S/ ${descuento.toStringAsFixed(2)}',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.green.shade800)),
+            ]),
+          ),
+        ],
         const SizedBox(height: 8),
 
         // Delivery — tarjeta tappable grande
