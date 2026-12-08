@@ -3,6 +3,7 @@
 import 'dart:convert';
 
 import 'package:apartalo_app/screens/tabs/pedidos/widgets/detalle_pedido/detalle_pedido_sheet.dart';
+import 'package:apartalo_app/screens/tabs/pedidos/widgets/detalle_pedido/seccion_pago_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,7 +29,8 @@ void main() {
     }, () => MockClient((req) async => http.Response(jsonEncode({}), 200)));
   }
 
-  Map<String, dynamic> pedido({double descuento = 36, String? cupon}) => {
+  Map<String, dynamic> pedido({double descuento = 36, String? cupon, String? metodo}) => {
+        if (metodo != null) 'paymentMethod': metodo,
         'id': 'ORD-20261207-08e0e5a6', 'cliente': 'Cliente Ejemplo', 'estado': 'PENDIENTE', 'fecha': '07/12/2026',
         'productos': '3x Blend - S/180.00',
         'productosDetalle': [
@@ -62,5 +64,25 @@ void main() {
     await verResumen(tester);
     expect(find.textContaining('Descuento'), findsNothing);
     expect(find.text('S/ 192.00'), findsWidgets);
+  });
+
+  // Pago (8 Dec 2026): what the customer chose at checkout on the web; before it said "Pagado con: cod".
+  testWidgets('Pago shows Contra entrega, chosen on the web, and that it is charged on delivery', (tester) async {
+    await abrir(tester, pedido(metodo: 'cod'));
+    await http.runWithClient(() async {
+      await tester.tap(find.text('PAGO'));
+      await tester.pumpAndSettle();
+    }, () => MockClient((req) async => http.Response(jsonEncode({}), 200)));
+    expect(find.textContaining('Eligió en la web: Contra entrega', findRichText: true), findsOneWidget);
+    expect(find.text('Se cobra al entregar el pedido.'), findsOneWidget);
+    expect(find.textContaining('Pagado con', findRichText: true), findsNothing);
+    expect(find.text('cod'), findsNothing);
+  });
+
+  test('each web method has its name', () {
+    expect(metodoElegido('cod')!.nombre, 'Contra entrega');
+    expect(metodoElegido('izipay:1')!.nombre, 'Izipay (tarjeta en línea)');
+    expect(metodoElegido('mercadopago:2')!.nombre, 'Mercado Pago (en línea)');
+    expect(metodoElegido(''), isNull);
   });
 }

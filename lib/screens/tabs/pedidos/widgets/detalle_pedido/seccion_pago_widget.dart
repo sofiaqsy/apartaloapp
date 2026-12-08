@@ -612,20 +612,29 @@ class SeccionPagoWidget extends StatelessWidget {
       ]),
       const SizedBox(height: 8),
 
-      // ── Método de pago online ────────────────────────────────────────────
+      // ── Cómo eligió pagar en la tienda web ──────────────────────────────
+      // General Manager, 8 dic 2026: "in the section of pago please consider that data: Contra entrega (cash on
+      // delivery), chosen at checkout on the web". Antes decía "Pagado con: cod" aunque no estaba pagado.
       Builder(builder: (_) {
-        final rawMethod = (pedido['paymentMethod'] ?? '').toString();
-        if (rawMethod.isEmpty) return const SizedBox.shrink();
-        final isIzipay = rawMethod.startsWith('izipay');
-        final label = isIzipay ? 'Izipay (online)' : rawMethod;
-        final icon  = isIzipay ? Icons.credit_card : Icons.account_balance_wallet;
+        final m = metodoElegido((pedido['paymentMethod'] ?? '').toString());
+        if (m == null) return const SizedBox.shrink();
+        final pagado = estadoPago == EstadoPagoHelper.PAGADO;
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: Row(children: [
-            Icon(icon, size: 14, color: Colors.blue.shade600),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(m.icono, size: 14, color: Colors.blue.shade600),
             const SizedBox(width: 6),
-            Text('Pagado con: ', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-            Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.blue.shade700)),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text.rich(TextSpan(children: [
+                  TextSpan(text: pagado && m.enLinea ? 'Pagado con: ' : 'Eligió en la web: ',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                  TextSpan(text: m.nombre, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.blue.shade700)),
+                ])),
+                if (!pagado && m.nota != null)
+                  Text(m.nota!, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+              ]),
+            ),
           ]),
         );
       }),
@@ -861,3 +870,20 @@ Widget _filaPago(String label, double valor, Color color, {bool bold = false}) =
         Text('S/ ${valor.toStringAsFixed(2)}', style: TextStyle(color: color, fontSize: 13, fontWeight: bold ? FontWeight.bold : FontWeight.w500)),
       ],
     );
+
+/// Cómo eligió pagar el cliente en la tienda web (orders.payment_method): 'cod', 'izipay:1', 'mercadopago:2'.
+/// null cuando no hay (pedidos registrados en la app).
+({String nombre, IconData icono, bool enLinea, String? nota})? metodoElegido(String raw) {
+  final m = raw.trim().toLowerCase();
+  if (m.isEmpty) return null;
+  if (m == 'cod') {
+    return (nombre: 'Contra entrega', icono: Icons.local_shipping_outlined, enLinea: false, nota: 'Se cobra al entregar el pedido.');
+  }
+  if (m.startsWith('izipay')) {
+    return (nombre: 'Izipay (tarjeta en línea)', icono: Icons.credit_card, enLinea: true, nota: 'Todavía no figura el pago en línea.');
+  }
+  if (m.startsWith('mercadopago')) {
+    return (nombre: 'Mercado Pago (en línea)', icono: Icons.account_balance_wallet, enLinea: true, nota: 'Todavía no figura el pago en línea.');
+  }
+  return (nombre: raw.trim(), icono: Icons.account_balance_wallet, enLinea: false, nota: null);
+}
