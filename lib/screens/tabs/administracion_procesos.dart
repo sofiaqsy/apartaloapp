@@ -6059,6 +6059,15 @@ class _MovimientoDetalleScreenState extends State<_MovimientoDetalleScreen> {
     if (r.isSuccess) Navigator.of(context).pop(true); // Movimientos se recarga
   }
 
+  /// Conciliar manualmente (General Manager, 15 dic 2026): elegir la compra o el gasto y decidir la diferencia.
+  Future<void> _manual() async {
+    final m = _m!;
+    final c = await _abrirPantalla<Map<String, dynamic>>(context, _ElegirParaConciliar(id: widget.id, monto: num.tryParse('${m['monto']}') ?? 0));
+    if (c == null || !mounted) return;
+    final ok = await _abrirPantalla<bool>(context, _ConciliarManualScreen(id: widget.id, movimiento: m, elegido: c));
+    if (ok == true && mounted) Navigator.of(context).pop(true); // Movimientos se recarga
+  }
+
   /// La constancia del retiro (una imagen con los datos del banco y lo que se pagó), subida como evidencia.
   Future<bool> _guardarConstancia(Map<String, dynamic> m, String tipo, String id, String pagoDe) async {
     try {
@@ -6163,7 +6172,8 @@ class _MovimientoDetalleScreenState extends State<_MovimientoDetalleScreen> {
             decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(12)),
             child: Text(
                 'Sin coincidencias: no hay en la app ningún ${monto > 0 ? 'pago de un pedido' : 'gasto, compra o pago'} de '
-                '${_soles(monto.abs())} cerca de esta fecha. Regístralo en su proceso y vuelve a abrir esta línea.',
+                '${_soles(monto.abs())} cerca de esta fecha. ${m['manual'] == true ? 'Si está registrado con otro monto, usa Conciliar manualmente. Si no está, regístralo' : 'Regístralo'} '
+                'en su proceso y vuelve a abrir esta línea.',
                 style: TextStyle(color: Colors.orange.shade900)),
           ),
         ],
@@ -6210,7 +6220,264 @@ class _MovimientoDetalleScreenState extends State<_MovimientoDetalleScreen> {
               ]),
             ),
         ],
+        if (m['manual'] == true) ...[
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: _guardando ? null : _manual,
+            icon: const Icon(Icons.search),
+            label: const Text('Conciliar manualmente'),
+          ),
+        ],
       ]),
+    );
+  }
+}
+
+/// Las compras y gastos por pagar que pueden ser una línea del banco aunque el monto sea otro: primero el monto más
+/// parecido, de 20 en 20, con búsqueda por persona, monto o fecha. Devuelve el elegido; cerrar no cambia nada.
+class _ElegirParaConciliar extends StatefulWidget {
+  const _ElegirParaConciliar({required this.id, required this.monto});
+  final int id;
+  final num monto;
+
+  @override
+  State<_ElegirParaConciliar> createState() => _ElegirParaConciliarState();
+}
+
+class _ElegirParaConciliarState extends State<_ElegirParaConciliar> {
+  final _scroll = ScrollController();
+  final List<Map<String, dynamic>> _filas = [];
+  String _busqueda = '';
+  bool _cargando = false;
+  bool _hayMas = true;
+  String? _error;
+  int _pedido = 0; // descarta respuestas viejas si la búsqueda cambió
+  Timer? _espera;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 200) _cargarMas();
+    });
+    _cargarMas();
+  }
+
+  @override
+  void dispose() {
+    _espera?.cancel();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _buscar(String texto) {
+    _espera?.cancel();
+    _espera = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      setState(() {
+        _busqueda = texto.trim();
+        _filas.clear();
+        _hayMas = true;
+        _error = null;
+        _cargando = false;
+        _pedido++;
+      });
+      _cargarMas();
+    });
+  }
+
+  Future<void> _cargarMas() async {
+    if (_cargando || !_hayMas) return;
+    final pedido = _pedido;
+    setState(() => _cargando = true);
+    final r = await AdministracionService.candidatosConciliar(widget.id, q: _busqueda, offset: _filas.length);
+    if (!mounted || pedido != _pedido) return;
+    setState(() {
+      _cargando = false;
+      if (r.isSuccess) {
+        _filas.addAll(_lista(r.data!['candidatos']));
+        _hayMas = r.data!['hayMas'] == true;
+      } else {
+        _error = r.error;
+        _hayMas = false;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(icon: const Icon(Icons.close), tooltip: 'Cerrar', onPressed: () => Navigator.of(context).pop()),
+        title: Text('Conciliar ${_soles(widget.monto.abs())}'),
+      ),
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: TextField(
+              decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search), hintText: 'Buscar por persona, monto o fecha', border: OutlineInputBorder()),
+              textInputAction: TextInputAction.search,
+              onChanged: _buscar,
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              itemCount: _filas.length + 1,
+              itemBuilder: (context, i) {
+                if (i == _filas.length) {
+                  if (_error != null) return Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center));
+                  if (_cargando || _hayMas) return const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()));
+                  if (_filas.isNotEmpty) return const SizedBox.shrink(); // al final de la lista no va texto
+                  return Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(_busqueda.isEmpty ? 'No hay compras ni gastos por pagar.' : 'Ninguna compra o gasto por pagar con esa búsqueda.',
+                        textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600)),
+                  );
+                }
+                final c = _filas[i];
+                return Card(
+                  color: Colors.white,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: ListTile(
+                    title: Text('${c['titulo'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: Text([
+                      '${c['detalle'] ?? ''}',
+                      _fechaLarga(c['fecha']),
+                      if (c['en_parte'] == true) 'pagado en parte, total ${_soles(c['total'])}',
+                    ].where((t) => t.isNotEmpty).join(' · ')),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text(_soles(c['debe']), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                      Icon(Icons.chevron_right, color: Colors.grey.shade600),
+                    ]),
+                    onTap: () => Navigator.of(context).pop(c),
+                  ),
+                );
+              },
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Conciliar manualmente, el último paso: lo que pagó el banco, lo que se debe y la diferencia, y qué pasa con ella.
+/// Pagado va elegido (General Manager, 15 dic 2026: pagado sin importar la diferencia). Vuelve con true si se concilió.
+class _ConciliarManualScreen extends StatefulWidget {
+  const _ConciliarManualScreen({required this.id, required this.movimiento, required this.elegido});
+  final int id;
+  final Map<String, dynamic> movimiento;
+  final Map<String, dynamic> elegido;
+
+  @override
+  State<_ConciliarManualScreen> createState() => _ConciliarManualScreenState();
+}
+
+class _ConciliarManualScreenState extends State<_ConciliarManualScreen> {
+  late final List<String> _cierres = ((widget.elegido['cierres'] as List?) ?? const ['pagado']).map((e) => '$e').toList();
+  late String _cierre = _cierres.first;
+  // La misma clave en cada intento: si la señal se corta, no se paga dos veces.
+  final _clave = AdministracionService.nuevaClave('conciliar');
+  bool _guardando = false;
+  String? _error;
+
+  Future<void> _guardar() async {
+    final c = widget.elegido;
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    final r = await AdministracionService.conciliarManual(widget.id, '${c['tipo']}', '${c['ref']}',
+        cierre: _cierre, debe: num.tryParse('${c['debe']}') ?? 0, clave: _clave);
+    if (!mounted) return;
+    if (!r.isSuccess) {
+      setState(() {
+        _guardando = false;
+        _error = r.error ?? 'No se guardó';
+      });
+      return;
+    }
+    final pendiente = num.tryParse('${r.data?['pendiente']}') ?? 0;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(r.data?['aviso'] != null
+            ? '${r.data!['aviso']}'
+            : pendiente > 0
+                ? 'Conciliado ✓ ${_soles(pendiente)} quedan por pagar'
+                : 'Conciliado ✓ Quedó pagado')));
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.elegido;
+    final compra = c['tipo'] == 'compra';
+    final diferencia = num.tryParse('${c['diferencia']}') ?? 0;
+    final dif = _soles(diferencia.abs());
+    final datos = <(String, String)>[
+      ('El banco pagó', _soles(c['banco'])),
+      ('Fecha del banco', _fechaLarga(widget.movimiento['fecha'])),
+      (compra ? 'Compra' : 'Gasto', ['${c['titulo']}'.replaceFirst(RegExp(r'^(Compra|Gasto) · '), ''), '${c['detalle']}'].join(' · ')),
+      (c['en_parte'] == true ? 'Falta pagar' : 'Monto registrado', _soles(c['debe'])),
+      ('Diferencia', diferencia == 0 ? 'Ninguna' : diferencia > 0 ? 'El banco pagó $dif menos' : 'El banco pagó $dif más'),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(icon: const Icon(Icons.close), tooltip: 'Cerrar', onPressed: () => Navigator.of(context).pop()),
+        title: const Text('Conciliar manualmente'),
+      ),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        for (final d in datos)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Colors.grey.shade300))),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 130, child: Text(d.$1, style: TextStyle(color: Colors.grey.shade700))),
+              Expanded(child: Text(d.$2, style: const TextStyle(fontWeight: FontWeight.w600))),
+            ]),
+          ),
+        if (_cierres.length > 1) ...[
+          const SizedBox(height: 20),
+          Text('¿Qué hacemos con $dif?', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final x in _cierres)
+              ChoiceChip(
+                label: Text(x == 'pagado' ? 'Marcar pagado' : 'Todavía se debe'),
+                selected: _cierre == x,
+                onSelected: _guardando ? null : (_) => setState(() => _cierre = x),
+              ),
+          ]),
+        ],
+        const SizedBox(height: 12),
+        Text(
+            _cierre == 'pendiente'
+                ? '${compra ? 'La compra' : 'El gasto'} queda pagad${compra ? 'a' : 'o'} en parte: faltan $dif por pagar.'
+                : diferencia == 0
+                    ? '${compra ? 'La compra queda pagada' : 'El gasto queda pagado'}.'
+                    : '${compra ? 'La compra queda pagada' : 'El gasto queda pagado'}. La diferencia se anota en el movimiento.',
+            style: TextStyle(color: Colors.grey.shade700)),
+      ]),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (_error != null)
+              Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_error!, style: TextStyle(color: Colors.red.shade700))),
+            ElevatedButton.icon(
+              onPressed: _guardando ? null : _guardar,
+              icon: const Icon(Icons.link),
+              label: Text(_guardando ? 'Conciliando…' : 'Conciliar'),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 }

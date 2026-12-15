@@ -309,10 +309,24 @@ void main() {
            ]}}],
       }}), 200);
     }
+    if (p.endsWith('/finanzas/movimientos/11/candidatos')) {
+      final q = req.url.queryParameters['q'];
+      return http.Response(jsonEncode({'hayMas': false, 'candidatos': q == 'nadie' ? [] : [
+        {'tipo': 'compra', 'ref': 'PU-0042', 'titulo': 'Compra · Jhonatan', 'detalle': 'PU-0042', 'fecha': '2026-11-03', 'total': 163, 'debe': 163,
+          'en_parte': false, 'banco': 150, 'diferencia': 13, 'cierres': ['pagado', 'pendiente']},
+        {'tipo': 'gasto', 'ref': 'EX-0050', 'titulo': 'Gasto · Transporte', 'detalle': 'EX-0050', 'fecha': '2026-11-03', 'total': 120, 'debe': 120,
+          'en_parte': false, 'banco': 150, 'diferencia': -30, 'cierres': ['pagado']},
+      ]}), 200);
+    }
+    if (p.endsWith('/finanzas/movimientos/11/conciliar-manual')) {
+      final b = jsonDecode(req.body) as Map;
+      if (b['ref'] == 'EX-0050') return http.Response(jsonEncode({'error': 'Ese gasto ya no está por pagar.'}), 400);
+      return http.Response(jsonEncode({'ok': true, 'resultado': {'pendiente': b['cierre'] == 'pendiente' ? 13 : 0}}), 200);
+    }
     if (p.endsWith('/finanzas/movimientos/11')) {
       return http.Response(jsonEncode({'movimiento': {
         'id': 11, 'fecha': '2026-11-04', 'banco': 'TRAN.CTAS.TERC.HK', 'operacion': '6053814', 'monto': -150, 'estado': 'Sin conciliar',
-        'sin_coincidencias': true, 'sugerencias': [],
+        'sin_coincidencias': true, 'sugerencias': [], 'manual': true,
       }}), 200);
     }
     if (p.endsWith('/finanzas/movimientos')) {
@@ -2268,6 +2282,54 @@ void main() {
     }, () => MockClient((req) async => responder(req)));
     expect(find.textContaining('Sin coincidencias'), findsOneWidget);
     expect(find.text('Conciliar'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Conciliar manualmente: a compra of another amount, paid or leaving the rest; an error stays by the button (15 Dec 2026)', (tester) async {
+    await abrir(tester, rol: 'owner');
+    await tester.scrollUntilVisible(find.text('Finanzas'), 200, scrollable: find.byType(Scrollable).last);
+    Future<void> tocar(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await http.runWithClient(() async {
+      await tester.tap(find.text('Finanzas'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Movimientos').last);
+      await tester.pumpAndSettle();
+      // The gasto is less than the bank: only Pagado, so nothing is asked. The server says no: said above the button.
+      await tocar(find.text('Gasto · Combustible'));
+      await tocar(find.text('Conciliar manualmente'));
+      await tocar(find.text('Gasto · Transporte'));
+      expect(find.text('El banco pagó S/ 30 más'), findsOneWidget);
+      expect(find.byType(ChoiceChip), findsNothing);
+      await tocar(find.widgetWithText(ElevatedButton, 'Conciliar'));
+      expect(find.text('Ese gasto ya no está por pagar.'), findsOneWidget);
+      await tocar(find.byIcon(Icons.close));
+      // The search asks the server.
+      await tocar(find.text('Conciliar manualmente'));
+      await tester.enterText(find.byType(TextField), 'nadie');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Ninguna compra o gasto'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      // The compra is S/ 13 more: Marcar pagado is chosen; the person leaves the rest to be paid.
+      await tocar(find.text('Compra · Jhonatan'));
+      expect(find.text('El banco pagó S/ 13 menos'), findsOneWidget);
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Marcar pagado')).selected, isTrue);
+      await tocar(find.text('Todavía se debe'));
+      expect(find.textContaining('faltan S/ 13 por pagar'), findsOneWidget);
+      await tocar(find.widgetWithText(ElevatedButton, 'Conciliar'));
+    }, () => MockClient((req) async => responder(req)));
+    final c = jsonDecode(pedidos.lastWhere((r) => r.url.path.endsWith('/conciliar-manual')).body) as Map;
+    expect([c['tipo'], c['ref'], c['cierre'], c['debe']], ['compra', 'PU-0042', 'pendiente', 163]);
+    expect(find.text('Conciliado ✓ S/ 13 quedan por pagar'), findsOneWidget);
+    expect(find.text('Conciliar manualmente'), findsNothing); // back in Movimientos
     expect(tester.takeException(), isNull);
   });
 

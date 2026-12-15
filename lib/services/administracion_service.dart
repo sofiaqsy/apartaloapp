@@ -132,6 +132,18 @@ class AdministracionService {
   static Future<ApiResponse<Map<String, dynamic>>> conciliarMovimiento(int id, String tipo, String ref, {required String clave}) =>
       _post('finanzas/movimientos/$id/conciliar', {'tipo': tipo, 'ref': ref, 'clientRef': clave});
 
+  /// Conciliar manualmente (General Manager, 15 dic 2026): las compras y gastos por pagar que pueden ser esta línea del
+  /// banco aunque el monto sea otro, del más parecido al menos, de 20 en 20 ({candidatos, hayMas}). Las reglas (qué se
+  /// puede hacer con la diferencia) vienen del servidor en cada uno.
+  static Future<ApiResponse<Map<String, dynamic>>> candidatosConciliar(int id, {String q = '', int offset = 0}) =>
+      _get('finanzas/movimientos/$id/candidatos?${Uri(queryParameters: {if (q.isNotEmpty) 'q': q, 'offset': '$offset'}).query}');
+
+  /// Paga esa compra o gasto con el monto del banco. [cierre]: 'pagado' (cerrada, sea cual sea la diferencia) o
+  /// 'pendiente' (el resto se sigue debiendo). [debe] es lo que la persona vio que se debía.
+  static Future<ApiResponse<Map<String, dynamic>>> conciliarManual(int id, String tipo, String ref,
+          {required String cierre, required num debe, required String clave}) =>
+      _post('finanzas/movimientos/$id/conciliar-manual', {'tipo': tipo, 'ref': ref, 'cierre': cierre, 'debe': debe, 'clientRef': clave});
+
   /// Tostar café (General Manager, 5 nov 2026): el lote con el que se tuesta un producto ({lote: {id, codigo, kg, de}},
   /// vacío si ninguno tiene café): el que crece con sus compras, el suyo en la tienda o el más nuevo de sus compras.
   static Future<ApiResponse<Map<String, dynamic>>> loteDelProducto(String productoId) =>
