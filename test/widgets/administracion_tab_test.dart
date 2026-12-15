@@ -519,6 +519,18 @@ void main() {
         ],
       }), 200);
     }
+    if (p.endsWith('/comercial/por-identificar')) {
+      final desde = int.parse(req.url.queryParameters['offset'] ?? '0');
+      return http.Response(jsonEncode({
+        'hayMas': desde == 0,
+        'filas': desde > 0
+            ? [{'movimiento': 80, 'fecha': '2026-09-02', 'banco': 'EL ULTIMO', 'monto': 10, 'dias': 64}]
+            : [
+                {'movimiento': 12, 'fecha': '2026-11-05', 'banco': 'TRAN.CTAS.TERC.HK', 'operacion': '6011866', 'monto': 350, 'dias': 1},
+                for (var i = 0; i < 19; i++) {'movimiento': 20 + i, 'fecha': '2026-11-01', 'banco': 'YAPE $i', 'monto': 90.5, 'dias': 5},
+              ],
+      }), 200);
+    }
     if (p.endsWith('/sugerir-categoria')) return http.Response(jsonEncode({'categoria': 'Transporte', 'por': 'ultimo_gasto'}), 200);
     if (p.endsWith('/finca/aportantes')) {
       return http.Response(jsonEncode({'aportantes': ['Jared Ejemplo Uno', 'Misael Ejemplo', 'Misael Ejemplo Dos']}), 200);
@@ -2392,6 +2404,8 @@ void main() {
     await http.runWithClient(() async {
       await tester.tap(find.text('Comercialización'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Ver vendedores'));
+      await tester.pumpAndSettle();
       expect(find.textContaining('Comisión 5% · 3 clientes · este mes S/ 30'), findsOneWidget);
       // Registrar vendedor: who (only the team members who do not sell yet), then the %.
       await tester.tap(find.text('Registrar vendedor'));
@@ -2447,6 +2461,8 @@ void main() {
     await http.runWithClient(() async {
       await tester.tap(find.text('Comercialización'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Ver vendedores'));
+      await tester.pumpAndSettle();
       // Everyone in the team already sells: the invitation is still offered, first.
       await tester.tap(find.text('Registrar vendedor'));
       await tester.pumpAndSettle();
@@ -2483,7 +2499,7 @@ void main() {
     }, () => MockClient((req) async => responder(req)));
     expect(find.text('Reporte de ventas'), findsNothing);
     expect(find.text('Ticket promedio'), findsNothing); // no data on top
-    for (final t in ['Registrar gasto', 'Registrar vendedor', 'Últimos pagos', 'Vendedores', 'Proveedores', 'Gastos']) {
+    for (final t in ['Registrar gasto', 'Ver vendedores', 'Últimos pagos', 'Por identificar', 'Proveedores', 'Gastos']) {
       expect(find.text(t), findsWidgets, reason: t);
     }
     for (final t in ['Registrar pedido', 'Pedidos', 'Productos']) {
@@ -2492,13 +2508,14 @@ void main() {
     expect(find.byIcon(Icons.picture_as_pdf_outlined), findsOneWidget);
     // The tabs in her order (4 Nov 2026, Proveedores added 6 Nov): Clientes, Proveedores, Gastos, Últimos pagos; it opens
     // on Clientes.
-    // Vendedores in place of Clientes (17 Nov 2026): the first tab, only the sellers with their %, clients and commission.
-    final x = ['Vendedores', 'Proveedores', 'Gastos', 'Últimos pagos'].map((t) => tester.getCenter(find.text(t).last).dx).toList();
+    // Por identificar in place of Vendedores (15 Dec 2026): the first tab, the bank money in with no match.
+    final x = ['Por identificar', 'Proveedores', 'Gastos', 'Últimos pagos'].map((t) => tester.getCenter(find.text(t).last).dx).toList();
     expect(x[0] < x[1] && x[1] < x[2] && x[2] < x[3], isTrue);
     expect(pedidos.any((r) => r.url.path.endsWith('/comercial/pagos')), isFalse); // asked only when opened
-    expect(find.text('Vendedora Ejemplo'), findsOneWidget);
-    expect(find.text('Nuevo Ejemplo'), findsNothing); // not a seller
-    expect(find.textContaining('Comisión 5% · 3 clientes · este mes S/ 30'), findsOneWidget);
+    for (final t in ['TRAN.CTAS.TERC.HK', 'Hace 1 día · operación 6011866', '+ S/ 350.00']) {
+      expect(find.text(t), findsOneWidget, reason: t);
+    }
+    expect(pedidos.any((r) => r.url.path.endsWith('/comercial/vendedores')), isFalse); // asked only in Ver vendedores
     expect(pedidos.any((r) => r.url.path.endsWith('/comercial/clientes')), isFalse);
     // Últimos pagos, the last tab: 20 a page; each payment with its order opens the order detail.
     await http.runWithClient(() async {
@@ -2509,6 +2526,40 @@ void main() {
     for (final t in ['Cafe Pago', 'Pedido ORD-500 · S/ 80', 'Verificado', 'Sin comprobante']) {
       expect(find.text(t), findsOneWidget, reason: t);
     }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Por identificar: a line opens its bank detail, the next page loads near the end; staff do not have the tab (15 Dec 2026)', (tester) async {
+    await abrir(tester, rol: 'owner');
+    await tester.scrollUntilVisible(find.text('Vendido este mes'), 200, scrollable: find.byType(Scrollable).last);
+    await http.runWithClient(() async {
+      await tester.tap(find.text('Comercialización'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('TRAN.CTAS.TERC.HK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('TRAN.CTAS.TERC.HK'));
+      await tester.pumpAndSettle();
+      expect(find.text('Puede ser'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('EL ULTIMO'), 300, scrollable: find.byType(Scrollable).last);
+    }, () => MockClient((req) async => responder(req)));
+    expect(pedidos.lastWhere((r) => r.url.path.endsWith('/por-identificar')).url.queryParameters['offset'], '20');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Por identificar is only for owners: staff start in Proveedores and the bank is never asked (15 Dec 2026)', (tester) async {
+    await abrir(tester, rol: 'staff');
+    await http.runWithClient(() async {
+      await tester.scrollUntilVisible(find.text('Comercialización'), 200, scrollable: find.byType(Scrollable).last);
+      await tester.tap(find.text('Comercialización'));
+      await tester.pumpAndSettle();
+      expect(find.text('Por identificar'), findsNothing);
+      await tester.tap(find.text('Últimos pagos').last);
+      await tester.pumpAndSettle();
+    }, () => MockClient((req) async => responder(req)));
+    expect(find.text('Cafe Pago'), findsOneWidget); // each tab still opens its own list
+    expect(pedidos.any((r) => r.url.path.endsWith('/por-identificar')), isFalse);
     expect(tester.takeException(), isNull);
   });
 

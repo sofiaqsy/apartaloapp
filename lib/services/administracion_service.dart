@@ -233,6 +233,10 @@ class AdministracionService {
   static Future<ApiResponse<Map<String, dynamic>>> comisionesVendedor(String perfil) =>
       _get('comercial/vendedores/${Uri.encodeComponent(perfil)}');
 
+  /// Comercialización → Por identificar (dueños, 15 dic 2026): el dinero que entró al banco y nadie concilió, de 20 en
+  /// 20, del más nuevo al más antiguo ({filas, hayMas}).
+  static Future<ApiResponse<Map<String, dynamic>>> porIdentificar({int desde = 0}) => _get('comercial/por-identificar?offset=$desde');
+
   /// Finca → Inversiones (dueños, 14 nov 2026): el dinero que ponen los dueños, de 20 en 20 ({filas, total, hayMas}).
   static Future<ApiResponse<Map<String, dynamic>>> inversiones({int desde = 0}) => _get('finca/inversiones?offset=$desde&limit=20');
 

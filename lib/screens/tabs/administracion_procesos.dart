@@ -4630,13 +4630,194 @@ class _ComercialScreen extends StatefulWidget {
 class _ComercialScreenState extends _ProcesoState<_ComercialScreen> with _ProveedoresDelProceso, _GastosDelArea, _ReporteDelProceso {
   // Primero Clientes, luego Gastos y al final Últimos pagos (General Manager, 4 nov 2026); Proveedores después de
   // Clientes, como en los demás procesos (General Manager, 6 nov 2026).
-  // Vendedores en lugar de Clientes (General Manager, 17 nov 2026: "change clientes to Vendedores, a list of
-  // vendedores"); los clientes siguen en la pestaña Clientes de la app.
-  int _pestana = 0; // 0 Vendedores, 1 Proveedores, 2 Gastos, 3 Últimos pagos
+  // Por identificar en lugar de Vendedores (General Manager, 15 dic 2026): el dinero que entró al banco sin conciliar,
+  // porque algunos clientes transfieren y no avisan. Es dinero del banco: sólo dueños, los demás empiezan en
+  // Proveedores. Los vendedores están en el botón Ver vendedores.
+  late int _pestana = widget.esDueno ? 0 : 1; // 0 Por identificar, 1 Proveedores, 2 Gastos, 3 Últimos pagos
 
-  /// La lista de cada pestaña que viene de a 20: sólo Últimos pagos (0); las demás tienen la suya.
-  static int? _listaDe(int pestana) => pestana == 3 ? 0 : null;
+  /// La lista de cada pestaña que viene de a 20: Últimos pagos (0) y Por identificar (1); las demás tienen la suya.
+  static int? _listaDe(int pestana) => switch (pestana) { 0 => 1, 3 => 0, _ => null };
 
+  @override
+  String get clave => 'comercial';
+  @override
+  String? get areaProveedores => 'commercial';
+  @override
+  String get vacioProveedores => 'Todavía no hay proveedores de Comercialización.';
+  @override
+  String get areaGastos => 'commercial';
+  @override
+  String get vacioGastos => 'Todavía no hay gastos de Comercialización.';
+  @override
+  bool get duenoGastos => widget.esDueno;
+
+  @override
+  String get nombreReporte => 'Comercialización';
+  @override
+  Future<ApiResponse<Map<String, dynamic>>> pedirReporte(DateTime desde, DateTime hasta) => AdministracionService.reporteComercial(desde, hasta);
+  @override
+  Future<Uint8List> armarPdf(Map<String, dynamic> reporte) => ComercialPdfService.generarBytes(reporte);
+
+  // Últimos pagos y Por identificar: de 20 en 20 desde el servidor, al llegar al final.
+  final _filas = [<Map<String, dynamic>>[], <Map<String, dynamic>>[]];
+  final _cargandoFilas = [false, false];
+  final _hayMasFilas = [true, true];
+  final _erroresFilas = <String?>[null, null];
+  int _vuelta = 0;
+
+  @override
+  Future<void> cargar() async {
+    _vuelta++;
+    for (var i = 0; i < 2; i++) {
+      _filas[i].clear();
+      _cargandoFilas[i] = false;
+      _hayMasFilas[i] = true;
+      _erroresFilas[i] = null;
+    }
+    final l = _listaDe(_pestana);
+    if (_pestana == 1) recargarProveedores();
+    if (_pestana == 2) cargarGastos();
+    await Future.wait([super.cargar(), if (l != null) _mas(l)]);
+  }
+
+  Future<void> _mas(int i) async {
+    if (_cargandoFilas[i] || !_hayMasFilas[i]) return;
+    final vuelta = _vuelta;
+    setState(() => _cargandoFilas[i] = true);
+    final r = i == 1
+        ? await AdministracionService.porIdentificar(desde: _filas[1].length)
+        : await AdministracionService.pagosComercial(desde: _filas[0].length);
+    if (!mounted || vuelta != _vuelta) return;
+    setState(() {
+      _cargandoFilas[i] = false;
+      if (r.isSuccess) {
+        _filas[i].addAll(_lista(r.data![i == 1 ? 'filas' : 'pagos']));
+        _hayMasFilas[i] = r.data![i == 1 ? 'hayMas' : 'hay_mas'] == true;
+      } else {
+        _erroresFilas[i] = r.error ?? 'No se pudo cargar.';
+        _hayMasFilas[i] = false;
+      }
+    });
+  }
+
+  /// Un pago registrado en un pedido: cuándo, el cliente, el pedido y el monto (dueños); si tiene comprobante
+  /// verificado. Abre el pedido completo, el mismo detalle que la pestaña Pedidos.
+  Widget _filaPago(Map<String, dynamic> p) {
+    final verificado = p['verificado'] == true;
+    final comprobantes = (p['comprobantes'] as num?)?.toInt() ?? 0;
+    final pedido = p['pedido'] is Map ? Map<String, dynamic>.from(p['pedido'] as Map) : null;
+    return _Ficha(
+      inicio: _Insignia(_fechaCorta(p['fecha']), tono: Colors.green),
+      titulo: '${p['cliente'] ?? 'Sin nombre'}',
+      detalle: ['Pedido ${p['numero'] ?? ''}', if (p['monto'] != null) _soles(p['monto'])].join(' · '),
+      fin: verificado
+          ? const _Pildora('Verificado', Colors.green)
+          : comprobantes > 0
+              ? const _Pildora('Por verificar', Colors.orange)
+              : const _Pildora('Sin comprobante', Colors.grey),
+      onTap: pedido == null
+          ? null
+          : () => showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (_) => DetallePedidoSheet(pedido: pedido, onActualizado: cargar),
+              ),
+    );
+  }
+
+  /// Un ingreso del banco que nadie concilió: cuándo, el texto del banco, cuántos días espera y el monto. Abre el mismo
+  /// detalle que Movimientos (los pedidos que pueden ser y Conciliar); conciliado, sale de la lista.
+  Widget _filaIngreso(Map<String, dynamic> f) {
+    final dias = (f['dias'] as num?)?.toInt() ?? 0;
+    return _Ficha(
+      inicio: _Insignia(_fechaCorta(f['fecha']), tono: Colors.green),
+      titulo: '${f['banco'] ?? ''}',
+      detalle: [
+        dias == 0 ? 'Hoy' : 'Hace $dias ${dias == 1 ? 'día' : 'días'}',
+        if (f['operacion'] != null) 'operación ${f['operacion']}',
+        if (f['cuenta'] != null) '${f['cuenta']}',
+      ].join(' · '),
+      fin: Text('+ ${_solesBanco(f['monto'])}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.green.shade800)),
+      onTap: () async {
+        final ok = await _abrirPantalla<bool>(context, _MovimientoDetalleScreen(id: (f['movimiento'] as num).toInt()));
+        if (ok == true && mounted) cargar();
+      },
+    );
+  }
+
+  List<Widget> _listaComercial(int i) {
+    final filas = _filas[i];
+    return [
+      const SizedBox(height: 8),
+      if (filas.isEmpty && !_cargandoFilas[i])
+        _vacio(_erroresFilas[i] ?? (i == 1 ? 'Todo el dinero que entró está identificado.' : 'Todavía no hay pagos registrados.')),
+      for (final f in filas) i == 1 ? _filaIngreso(f) : _filaPago(f),
+      if (_cargandoFilas[i]) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return pantalla('Comercialización', botonFlotante: botonReporte(), alFinal: () {
+      final l = _listaDe(_pestana);
+      if (l != null) _mas(l);
+      if (_pestana == 1) masProveedores();
+      if (_pestana == 2) masGastos();
+    }, (d) {
+      return [
+        // Sin datos arriba (General Manager, 4 nov 2026): la tarjeta de Procesos ya los muestra.
+        _Acciones(acciones: [
+          (
+            Icons.receipt_long,
+            _titulos['gasto']!, // el mismo nombre en cada proceso; el área va fija (General Manager, 3 nov 2026)
+            () => formulario('gasto', fijos: const {'area': 'commercial'}, subtitulo: 'Área: Comercial')
+          ),
+          // Registrar proveedor (General Manager, 6 nov 2026): el proveedor queda en Comercialización (su pestaña
+          // Proveedores); el área va fija y "Proveedor de insumos" ya viene elegido.
+          (
+            Icons.person_add_alt_1,
+            _titulos['proveedor']!,
+            () => formulario('proveedor', fijos: const {'area': 'commercial'}, subtitulo: 'Área: Comercial', iniciales: const {'rol': 'supplier'})
+          ),
+          // Los vendedores, sus comisiones y Registrar vendedor (antes la primera pestaña, hasta el 15 dic 2026).
+          (Icons.storefront_outlined, 'Ver vendedores', () => _abrirPantalla<void>(context, _VendedoresScreen(esDueno: widget.esDueno))),
+        ]),
+        _Pestanas(
+          nombres: [if (widget.esDueno) 'Por identificar', 'Proveedores', 'Gastos', 'Últimos pagos'],
+          anchoPorNombre: true,
+          elegida: _pestana - (widget.esDueno ? 0 : 1),
+          onElegir: (n) {
+            final i = n + (widget.esDueno ? 0 : 1);
+            setState(() => _pestana = i);
+            final l = _listaDe(i);
+            if (l != null && _filas[l].isEmpty) _mas(l);
+            if (i == 1) abrirProveedores();
+            if (i == 2) cargarGastos();
+          },
+        ),
+        if (_pestana == 1)
+          ..._listaProveedores()
+        else if (_pestana == 2)
+          ...listaGastos()
+        else
+          ..._listaComercial(_listaDe(_pestana)!),
+      ];
+    });
+  }
+}
+
+/// Comercialización → Ver vendedores (antes la primera pestaña; General Manager, 15 dic 2026): el equipo que vende, con
+/// su %, sus clientes y su comisión del mes; los dueños además registran vendedores y abren cada uno.
+class _VendedoresScreen extends StatefulWidget {
+  const _VendedoresScreen({required this.esDueno});
+  final bool esDueno;
+
+  @override
+  State<_VendedoresScreen> createState() => _VendedoresScreenState();
+}
+
+class _VendedoresScreenState extends State<_VendedoresScreen> {
   // Vendedores: el equipo con quién vende, su %, sus clientes y su comisión del mes (dueños y Comercial).
   List<Map<String, dynamic>> _equipo = const [];
   bool _puedeEditarVendedores = false;
@@ -4780,150 +4961,23 @@ class _ComercialScreenState extends _ProcesoState<_ComercialScreen> with _Provee
   }
 
   @override
-  String get clave => 'comercial';
-  @override
-  String? get areaProveedores => 'commercial';
-  @override
-  String get vacioProveedores => 'Todavía no hay proveedores de Comercialización.';
-  @override
-  String get areaGastos => 'commercial';
-  @override
-  String get vacioGastos => 'Todavía no hay gastos de Comercialización.';
-  @override
-  bool get duenoGastos => widget.esDueno;
-
-  @override
-  String get nombreReporte => 'Comercialización';
-  @override
-  Future<ApiResponse<Map<String, dynamic>>> pedirReporte(DateTime desde, DateTime hasta) => AdministracionService.reporteComercial(desde, hasta);
-  @override
-  Future<Uint8List> armarPdf(Map<String, dynamic> reporte) => ComercialPdfService.generarBytes(reporte);
-
-  // Pagos y clientes: de 20 en 20 desde el servidor, al llegar al final.
-  final _filas = [<Map<String, dynamic>>[], <Map<String, dynamic>>[]];
-  final _cargandoFilas = [false, false];
-  final _hayMasFilas = [true, true];
-  final _erroresFilas = <String?>[null, null];
-  int _vuelta = 0;
-
-  @override
-  Future<void> cargar() async {
-    _vuelta++;
-    for (var i = 0; i < 2; i++) {
-      _filas[i].clear();
-      _cargandoFilas[i] = false;
-      _hayMasFilas[i] = true;
-      _erroresFilas[i] = null;
-    }
-    final l = _listaDe(_pestana);
-    if (_pestana == 0) _cargarVendedores();
-    if (_pestana == 1) recargarProveedores();
-    if (_pestana == 2) cargarGastos();
-    await Future.wait([super.cargar(), if (l != null) _mas(l)]);
-  }
-
-  Future<void> _mas(int i) async {
-    if (_cargandoFilas[i] || !_hayMasFilas[i]) return;
-    final vuelta = _vuelta;
-    setState(() => _cargandoFilas[i] = true);
-    final r = await AdministracionService.pagosComercial(desde: _filas[0].length);
-    if (!mounted || vuelta != _vuelta) return;
-    setState(() {
-      _cargandoFilas[i] = false;
-      if (r.isSuccess) {
-        _filas[i].addAll(_lista(r.data!['pagos']));
-        _hayMasFilas[i] = r.data!['hay_mas'] == true;
-      } else {
-        _erroresFilas[i] = r.error ?? 'No se pudo cargar.';
-        _hayMasFilas[i] = false;
-      }
-    });
-  }
-
-  /// Un pago registrado en un pedido: cuándo, el cliente, el pedido y el monto (dueños); si tiene comprobante
-  /// verificado. Abre el pedido completo, el mismo detalle que la pestaña Pedidos.
-  Widget _filaPago(Map<String, dynamic> p) {
-    final verificado = p['verificado'] == true;
-    final comprobantes = (p['comprobantes'] as num?)?.toInt() ?? 0;
-    final pedido = p['pedido'] is Map ? Map<String, dynamic>.from(p['pedido'] as Map) : null;
-    return _Ficha(
-      inicio: _Insignia(_fechaCorta(p['fecha']), tono: Colors.green),
-      titulo: '${p['cliente'] ?? 'Sin nombre'}',
-      detalle: ['Pedido ${p['numero'] ?? ''}', if (p['monto'] != null) _soles(p['monto'])].join(' · '),
-      fin: verificado
-          ? const _Pildora('Verificado', Colors.green)
-          : comprobantes > 0
-              ? const _Pildora('Por verificar', Colors.orange)
-              : const _Pildora('Sin comprobante', Colors.grey),
-      onTap: pedido == null
-          ? null
-          : () => showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder: (_) => DetallePedidoSheet(pedido: pedido, onActualizado: cargar),
-              ),
-    );
-  }
-
-  List<Widget> _listaComercial(int i) {
-    final filas = _filas[i];
-    return [
-      if (filas.isEmpty && !_cargandoFilas[i]) _vacio(_erroresFilas[i] ?? 'Todavía no hay pagos registrados.'),
-      for (final f in filas) _filaPago(f),
-      if (_cargandoFilas[i]) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
-    ];
+  void initState() {
+    super.initState();
+    _cargarVendedores();
   }
 
   @override
   Widget build(BuildContext context) {
-    return pantalla('Comercialización', botonFlotante: botonReporte(), alFinal: () {
-      final l = _listaDe(_pestana);
-      if (l != null) _mas(l);
-      if (_pestana == 1) masProveedores();
-      if (_pestana == 2) masGastos();
-    }, (d) {
-      return [
-        // Sin datos arriba (General Manager, 4 nov 2026): la tarjeta de Procesos ya los muestra.
-        _Acciones(acciones: [
-          (
-            Icons.receipt_long,
-            _titulos['gasto']!, // el mismo nombre en cada proceso; el área va fija (General Manager, 3 nov 2026)
-            () => formulario('gasto', fijos: const {'area': 'commercial'}, subtitulo: 'Área: Comercial')
-          ),
-          // Registrar proveedor (General Manager, 6 nov 2026): el proveedor queda en Comercialización (su pestaña
-          // Proveedores); el área va fija y "Proveedor de insumos" ya viene elegido.
-          (
-            Icons.person_add_alt_1,
-            _titulos['proveedor']!,
-            () => formulario('proveedor', fijos: const {'area': 'commercial'}, subtitulo: 'Área: Comercial', iniciales: const {'rol': 'supplier'})
-          ),
-          // Registrar vendedor (General Manager, 17 nov 2026, en lugar de "Vendedores y comisiones"): sólo dueños.
-          if (widget.esDueno) (Icons.person_add_alt, 'Registrar vendedor', _registrarVendedor),
+    return Scaffold(
+      appBar: AppBar(title: const Text('Vendedores')),
+      body: RefreshIndicator(
+        onRefresh: _cargarVendedores,
+        child: ListView(padding: const EdgeInsets.all(16), physics: const AlwaysScrollableScrollPhysics(), children: [
+          if (widget.esDueno) _Acciones(acciones: [(Icons.person_add_alt, 'Registrar vendedor', _registrarVendedor)]),
+          ..._listaVendedores(),
         ]),
-        _Pestanas(
-          nombres: const ['Vendedores', 'Proveedores', 'Gastos', 'Últimos pagos'],
-          anchoPorNombre: true,
-          elegida: _pestana,
-          onElegir: (i) {
-            setState(() => _pestana = i);
-            final l = _listaDe(i);
-            if (l != null && _filas[l].isEmpty) _mas(l);
-            if (i == 0) _cargarVendedores();
-            if (i == 1) abrirProveedores();
-            if (i == 2) cargarGastos();
-          },
-        ),
-        if (_pestana == 0)
-          ..._listaVendedores()
-        else if (_pestana == 1)
-          ..._listaProveedores()
-        else if (_pestana == 2)
-          ...listaGastos()
-        else
-          ..._listaComercial(_listaDe(_pestana)!),
-      ];
-    });
+      ),
+    );
   }
 }
 
