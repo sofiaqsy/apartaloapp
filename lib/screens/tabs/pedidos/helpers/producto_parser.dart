@@ -8,7 +8,7 @@ List<Map<String, dynamic>> parseProductos(dynamic productosRaw) {
     return productosRaw.map((p) {
       if (p is Map) {
         final mapa = Map<String, dynamic>.from(p);
-        final cantidad = (mapa['cantidad'] as num?)?.toInt() ?? 1;
+        final cantidad = (mapa['cantidad'] as num?) ?? 1;
         final precio = (mapa['precio'] as num?)?.toDouble() ?? 0.0;
         final subtotal = (mapa['subtotal'] as num?)?.toDouble() ?? (precio * cantidad);
         return <String, dynamic>{...mapa, 'cantidad': cantidad, 'precio': precio, 'subtotal': subtotal};
@@ -27,7 +27,7 @@ List<Map<String, dynamic>> parseProductos(dynamic productosRaw) {
           return parsed.map((p) {
             if (p is Map) {
               final mapa = Map<String, dynamic>.from(p);
-              final cantidad = (mapa['cantidad'] as num?)?.toInt() ?? 1;
+              final cantidad = (mapa['cantidad'] as num?) ?? 1;
               final precio = (mapa['precio'] as num?)?.toDouble() ?? 0.0;
               final subtotal = (mapa['subtotal'] as num?)?.toDouble() ?? (precio * cantidad);
               return <String, dynamic>{...mapa, 'cantidad': cantidad, 'precio': precio, 'subtotal': subtotal};
@@ -40,18 +40,18 @@ List<Map<String, dynamic>> parseProductos(dynamic productosRaw) {
     
     final List<Map<String, dynamic>> productos = [];
     final normalizado = trimmed.replaceAll(RegExp(r'\r?\n'), '|||');
-    final partes = normalizado.split(RegExp(r'\|\|\||,\s+(?=\d+x\s)'));
+    final partes = normalizado.split(RegExp(r'\|\|\||,\s+(?=\d+(?:\.\d+)?x\s)'));
     
     for (final parte in partes) {
       final item = parte.trim();
       if (item.isEmpty) continue;
       
-      final cantidadMatch = RegExp(r'^(\d+)x\s+(.+)').firstMatch(item);
-      int cantidad = 1;
+      final cantidadMatch = RegExp(r'^(\d+(?:\.\d+)?)x\s+(.+)').firstMatch(item);
+      num cantidad = 1;
       String resto = item;
       
       if (cantidadMatch != null) {
-        cantidad = int.tryParse(cantidadMatch.group(1) ?? '1') ?? 1;
+        cantidad = num.tryParse(cantidadMatch.group(1) ?? '1') ?? 1;
         resto = cantidadMatch.group(2) ?? item;
       }
       
@@ -103,9 +103,9 @@ List<Map<String, dynamic>> agruparProductos(List<Map<String, dynamic>> productos
 
     if (grupos.containsKey(key)) {
       final g = grupos[key]!;
-      final cantExtra = (p['cantidad'] as num?)?.toInt() ?? 1;
+      final cantExtra = (p['cantidad'] as num?) ?? 1;
       final subExtra  = (p['subtotal'] as num?)?.toDouble() ?? 0.0;
-      g['cantidad'] = ((g['cantidad'] as num).toInt()) + cantExtra;
+      g['cantidad'] = (g['cantidad'] as num) + cantExtra;
       g['subtotal'] = ((g['subtotal'] as num).toDouble()) + subExtra;
       // Para grupos mixtos, la fecha del evento pre-venta tiene precedencia
       final esPreventa = p['source_event_id'] != null &&

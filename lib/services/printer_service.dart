@@ -1,3 +1,4 @@
+import 'package:apartalo_app/widgets/cantidad_dialog.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -319,7 +320,8 @@ class PrinterService {
         );
         for (final p in items) {
           final nombre    = _sanitize((p['nombre'] ?? p['name'] ?? '').toString());
-          final cantidad  = p['cantidad'] ?? p['qty'] ?? 1;
+          final cruda     = p['cantidad'] ?? p['qty'] ?? 1;
+          final cantidad  = cruda is num ? textoCantidad(cruda) : cruda;
           final unit      = p['unit']?.toString() ?? '';
           final roastedAt = p['roastedAt']?.toString() ?? '';
           if (nombre.isNotEmpty) {

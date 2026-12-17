@@ -1,3 +1,4 @@
+import 'package:apartalo_app/widgets/cantidad_dialog.dart';
 import 'package:flutter/material.dart';
 import '../helpers/producto_parser.dart';
 
@@ -67,7 +68,7 @@ class SolicitudEnviadaCard extends StatelessWidget {
           .map((p) {
             final nombre = p['nombre'] ?? 'Producto';
             final cant = p['cantidad'] ?? 1;
-            return '$cant× $nombre';
+            return '${cant is num ? textoCantidad(cant) : cant}× $nombre';
           })
           .take(3)
           .join(', ');

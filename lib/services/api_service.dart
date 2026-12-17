@@ -1050,7 +1050,7 @@ class ApiService {
     required String pedidoId,
     String? presentacionId,
     String? codigo,
-    required int cantidad,
+    required double cantidad,
     String? grind,
   }) async {
     try {

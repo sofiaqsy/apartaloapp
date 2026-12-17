@@ -1,3 +1,4 @@
+import 'package:apartalo_app/widgets/cantidad_dialog.dart';
 import 'package:flutter/material.dart';
 import '../helpers/estado_pago_helper.dart';
 import '../helpers/producto_parser.dart';
@@ -51,9 +52,9 @@ class PedidoCard extends StatelessWidget {
         evidencias.every((e) =>
             (e as Map<String, dynamic>)['verificacion']?['estado'] == 'VERIFICADO');
     
-    int totalUnidades = 0;
+    num totalUnidades = 0;
     for (var p in productos) {
-      totalUnidades += (p['cantidad'] as num?)?.toInt() ?? 1;
+      totalUnidades += (p['cantidad'] as num?) ?? 1;
     }
 
     final estadoColor = _getEstadoColor(estado);
@@ -111,7 +112,7 @@ class PedidoCard extends StatelessWidget {
                           children: [
                             Icon(Icons.shopping_bag_outlined, size: 14, color: Colors.grey.shade500),
                             const SizedBox(width: 4),
-                            Flexible(child: Text(productos.isEmpty ? 'Sin detalle' : '${productos.length} prod. • $totalUnidades uds', style: TextStyle(fontSize: 13, color: Colors.grey.shade600), overflow: TextOverflow.ellipsis)),
+                            Flexible(child: Text(productos.isEmpty ? 'Sin detalle' : '${productos.length} prod. • ${textoCantidad(totalUnidades)} uds', style: TextStyle(fontSize: 13, color: Colors.grey.shade600), overflow: TextOverflow.ellipsis)),
                             if (esPreventa) ...[
                               const SizedBox(width: 6),
                               Container(

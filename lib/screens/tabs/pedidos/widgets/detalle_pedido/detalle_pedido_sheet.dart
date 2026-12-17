@@ -1,3 +1,4 @@
+import 'package:apartalo_app/widgets/cantidad_dialog.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -172,6 +173,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
           ...p,
           if (unit.isEmpty || unit == 'unidad') 'unit': match.etiqueta,
           'molienda': match.molienda,
+          'porKilo': seVendePorKilo(match.unidad, match.contenido),
           if (match.imageUrl != null && match.imageUrl!.isNotEmpty)
             'imageUrl': match.imageUrl,
         };
@@ -1664,7 +1666,8 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
 
   Future<void> _editarProducto(Map<String, dynamic> producto) async {
     final nombre = producto['nombre'] ?? '';
-    int cantidad = (producto['cantidad'] as num?)?.toInt() ?? 1;
+    double cantidad = (producto['cantidad'] as num?)?.toDouble() ?? 1;
+    final porKilo = producto['porKilo'] == true || producto['unit'] == 'kg';
     final precio = (producto['precio'] as num?)?.toDouble() ?? 0.0;
     final grindActual = (producto['grind'] ?? '').toString();
     String? grindSeleccionado = grindActual.isNotEmpty ? grindActual : null;
@@ -1733,47 +1736,14 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                     _stepBtn(
                       icon: Icons.remove,
                       onTap: cantidad > 1
-                          ? () => setS(() => cantidad--)
+                          ? () => setS(() => cantidad = redondearCantidad(cantidad - 1))
                           : null,
                     ),
                     const SizedBox(width: 8),
                     GestureDetector(
                       onTap: () async {
-                        final ctrl = TextEditingController(text: '$cantidad');
-                        final v = await showDialog<int>(
-                          context: ctx,
-                          builder: (d) => AlertDialog(
-                            title: const Text('Cantidad',
-                                style: TextStyle(fontSize: 14)),
-                            content: TextField(
-                              controller: ctrl,
-                              autofocus: true,
-                              keyboardType: TextInputType.number,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                  fontSize: 22, fontWeight: FontWeight.bold),
-                              decoration: InputDecoration(
-                                filled: true,
-                                fillColor: Colors.grey.shade100,
-                                border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: BorderSide.none),
-                              ),
-                              onSubmitted: (_) => Navigator.pop(
-                                  d, int.tryParse(ctrl.text)),
-                            ),
-                            actions: [
-                              TextButton(
-                                  onPressed: () => Navigator.pop(d),
-                                  child: const Text('Cancelar')),
-                              ElevatedButton(
-                                  onPressed: () => Navigator.pop(
-                                      d, int.tryParse(ctrl.text)),
-                                  child: const Text('OK')),
-                            ],
-                          ),
-                        );
-                        if (v != null && v > 0) setS(() => cantidad = v);
+                        final v = await pedirCantidad(ctx, titulo: nombre.toString(), actual: cantidad, porKilo: porKilo);
+                        if (v != null) setS(() => cantidad = v);
                       },
                       child: Container(
                         constraints: const BoxConstraints(minWidth: 56),
@@ -1783,7 +1753,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                           color: Colors.blue.shade50,
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Text('$cantidad',
+                        child: Text(porKilo ? '${textoCantidad(cantidad)} kg' : textoCantidad(cantidad),
                             textAlign: TextAlign.center,
                             style: TextStyle(
                                 fontSize: 22,

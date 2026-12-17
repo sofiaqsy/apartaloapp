@@ -1,3 +1,4 @@
+import 'package:apartalo_app/widgets/cantidad_dialog.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -23,7 +24,7 @@ class ListaProductosWidget extends StatelessWidget {
       final presId = (p['presentacionId'] ?? '').toString();
       final key    = '$nombre|$presId|$grind';
 
-      final cantidad    = (p['cantidad']  as num?)?.toInt() ?? 1;
+      final cantidad    = (p['cantidad']  as num?) ?? 1;
       final precio      = (p['precio']    as num?)?.toDouble() ?? 0.0;
       final subtotal    = (p['subtotal']  as num?)?.toDouble() ?? 0.0;
       final esPreventa  = p['source_event_id'] != null &&
@@ -79,15 +80,18 @@ class ListaProductosWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildCantidadBadge(int cantidad) => Container(
+  Widget _buildCantidadBadge(num cantidad) => Container(
         decoration: BoxDecoration(
           color: Colors.blue.shade100,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Center(
-          child: Text('$cantidad',
-              style: TextStyle(
-                  fontWeight: FontWeight.bold, color: Colors.blue.shade700)),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(textoCantidad(cantidad),
+                style: TextStyle(
+                    fontWeight: FontWeight.bold, color: Colors.blue.shade700)),
+          ),
         ),
       );
 
@@ -214,7 +218,7 @@ class ListaProductosWidget extends StatelessWidget {
                                   topLeft: Radius.circular(6),
                                 ),
                               ),
-                              child: Text('×$cantidad',
+                              child: Text('×${textoCantidad(cantidad)}',
                                   style: const TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
@@ -267,7 +271,7 @@ class ListaProductosWidget extends StatelessWidget {
                               size: 11, color: Colors.orange.shade700),
                           const SizedBox(width: 4),
                           Text(
-                            '$preventa ${preventa == 1 ? 'unidad' : 'unidades'} en pre-venta',
+                            '${textoCantidad(preventa)} ${preventa == 1 ? 'unidad' : 'unidades'} en pre-venta',
                             style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
@@ -317,10 +321,10 @@ class ListaProductosWidget extends StatelessWidget {
 
 class _GrupoProducto {
   final Map<String, dynamic> data;
-  int cantidad;
+  num cantidad;
   double subtotal;
   final double precio;
-  int cantidadPreventa;
+  num cantidadPreventa;
 
   _GrupoProducto({
     required this.data,

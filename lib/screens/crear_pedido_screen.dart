@@ -1,3 +1,4 @@
+import '../widgets/cantidad_dialog.dart';
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 
@@ -361,54 +362,20 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
   /// Abre un diálogo para ingresar cantidad directamente.
   /// Si [indexEnCarrito] >= 0 edita ese item; si no, agrega nuevo.
   /// [maxCantidad] limita el valor cuando no hay próximo tostado.
-  void _mostrarDialogoCantidad(Map<String, dynamic> producto, {int indexEnCarrito = -1, int? maxCantidad}) {
+  void _mostrarDialogoCantidad(Map<String, dynamic> producto, {int indexEnCarrito = -1, num? maxCantidad}) {
     final codigo = producto['codigo'] as String;
-    final cantidadActual = indexEnCarrito >= 0 ? _carrito[indexEnCarrito].cantidad : 1;
-    final ctrl = TextEditingController(text: '$cantidadActual')
-      ..selection = TextSelection(baseOffset: 0, extentOffset: '$cantidadActual'.length);
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          producto['nombre'] ?? '',
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-          decoration: InputDecoration(
-            hintText: 'Cantidad',
-            filled: true,
-            fillColor: Colors.grey.shade100,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
-          ),
-          onSubmitted: (_) => Navigator.pop(ctx, int.tryParse(ctrl.text)),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, int.tryParse(ctrl.text)),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.blue.shade600, foregroundColor: Colors.white),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    ).then((cantidad) {
-      if (cantidad == null || cantidad <= 0) return;
-      final cantidadFinal = maxCantidad != null ? cantidad.clamp(1, maxCantidad) : cantidad;
+    final item = indexEnCarrito >= 0 ? _carrito[indexEnCarrito] : null;
+    pedirCantidad(context,
+        titulo: (producto['nombre'] ?? '').toString(), actual: item?.cantidad ?? 1, porKilo: item?.porKilo ?? false).then((cantidad) {
+      if (cantidad == null || !mounted) return;
+      final cantidadFinal = maxCantidad != null && maxCantidad > 0 && cantidad > maxCantidad ? maxCantidad.toDouble() : cantidad;
       setState(() {
         if (indexEnCarrito >= 0) {
           _carrito[indexEnCarrito].cantidad = cantidadFinal;
         } else {
           final existente = _carrito.indexWhere((i) => i.codigo == codigo);
           if (existente >= 0) {
-            _carrito[existente].cantidad = cantidad;
+            _carrito[existente].cantidad = cantidadFinal;
           } else {
             _carrito.add(_ItemCarrito(
               codigo: codigo,
@@ -457,6 +424,7 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
           grind: grind,
           cantidad: 1,
           packSizeKg: packKg,
+          porKilo: seVendePorKilo(presObj?.unidad, presObj?.contenido),
           isGreenCoffee: _isGreenCoffee[codigo] == true,
         ));
       }
@@ -659,7 +627,7 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
   void _quitarDelCarrito(int index) {
     setState(() {
       if (_carrito[index].cantidad > 1) {
-        _carrito[index].cantidad--;
+        _carrito[index].cantidad = redondearCantidad(_carrito[index].cantidad - 1);
       } else {
         _carrito.removeAt(index);
       }
@@ -709,8 +677,10 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
       // Actualizar stock restante para el próximo item del mismo producto
       stockKgRestante[item.codigo] = (stockKg - regularKg).clamp(0.0, double.infinity);
 
-      final regularUnits = item.packSizeKg > 0 ? (regularKg / item.packSizeKg).floor() : item.cantidad;
-      final preVentaUnits = item.cantidad - regularUnits;
+      // Por kilo se separa con decimales; las bolsas y unidades, enteras.
+      final enStock = item.packSizeKg > 0 ? redondearCantidad(regularKg / item.packSizeKg) : item.cantidad;
+      final regularUnits = item.porKilo ? enStock : enStock.floorToDouble();
+      final preVentaUnits = redondearCantidad(item.cantidad - regularUnits);
 
       if (regularUnits > 0) {
         productos.add({
@@ -1246,7 +1216,7 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
 
                             final cantidadEnLinea = _carrito
                                 .where((i) => i.key == lineaKey)
-                                .fold(0, (sum, i) => sum + i.cantidad);
+                                .fold(0.0, (sum, i) => sum + i.cantidad);
                             final idxEnCarrito = _carrito.indexWhere((i) => i.key == lineaKey);
 
                             // Out-of-stock check — stock compartido entre presentaciones del mismo lote
@@ -1397,7 +1367,7 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
                                                 borderRadius: BorderRadius.circular(8),
                                               ),
                                               child: Text(
-                                                '$cantidadEnLinea',
+                                                textoCantidad(cantidadEnLinea),
                                                 textAlign: TextAlign.center,
                                                 style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue.shade700, fontSize: 14),
                                               ),
@@ -1658,7 +1628,7 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
                             };
                             _mostrarDialogoCantidad(prod,
                                 indexEnCarrito: index,
-                                maxCantidad: tieneProximo ? null : stockMax.isFinite ? stockMax.toInt() : null);
+                                maxCantidad: tieneProximo ? null : stockMax.isFinite ? (item.porKilo ? stockMax : stockMax.floor()) : null);
                           },
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -1667,7 +1637,7 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              '${item.cantidad}',
+                              item.porKilo ? '${textoCantidad(item.cantidad)} kg' : textoCantidad(item.cantidad),
                               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.blue.shade700),
                             ),
                           ),
@@ -1903,7 +1873,8 @@ class _ItemCarrito {
   final String? presentacionId;
   final String? presentacionLabel;
   String? grind;
-  int cantidad;
+  double cantidad;
+  final bool porKilo; // acepta decimales
   final double packSizeKg; // tamaño del pack en kg para calcular stock compartido
   final bool isGreenCoffee;
 
@@ -1919,6 +1890,7 @@ class _ItemCarrito {
     this.grind,
     required this.cantidad,
     this.packSizeKg = 1.0,
+    this.porKilo = false,
     this.isGreenCoffee = false,
   });
 

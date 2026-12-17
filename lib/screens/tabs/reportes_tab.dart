@@ -1,3 +1,4 @@
+import 'package:apartalo_app/widgets/cantidad_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
@@ -505,7 +506,7 @@ class _ReportesTabState extends State<ReportesTab> {
         children: productos.asMap().entries.map((e) {
           final i = e.key;
           final p = e.value;
-          final qty = (p['cantidad'] as double).toInt();
+          final qty = textoCantidad(p['cantidad'] as double);
           final revenue = p['revenue'] as double;
           final max = (productos.first['cantidad'] as double);
           final pct = max > 0 ? (p['cantidad'] as double) / max : 0.0;

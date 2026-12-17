@@ -1,3 +1,4 @@
+import 'package:apartalo_app/widgets/cantidad_dialog.dart';
 import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -371,7 +372,7 @@ class PedidoPdfService {
                         final i = entry.key;
                         final p = entry.value;
                         final nombre = p['nombre']?.toString() ?? '';
-                        final cant = (p['cantidad'] as num?)?.toInt() ?? 1;
+                        final cant = (p['cantidad'] as num?) ?? 1;
                         final precio = (p['precio'] as num?)?.toDouble() ?? 0;
                         final sub = (p['subtotal'] as num?)?.toDouble() ?? (precio * cant);
                         final unit = p['unit']?.toString() ?? '';
@@ -399,7 +400,7 @@ class PedidoPdfService {
                               ),
                             ),
                             _tableCell(pres.isNotEmpty ? pres : '—'),
-                            _tableCell('$cant', center: true),
+                            _tableCell(textoCantidad(cant), center: true),
                             _tableCell('S/ ${precio.toStringAsFixed(2)}', center: true),
                             _tableCell('S/ ${sub.toStringAsFixed(2)}', center: true),
                           ],
