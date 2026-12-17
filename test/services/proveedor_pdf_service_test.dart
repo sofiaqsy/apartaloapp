@@ -52,6 +52,22 @@ void main() {
     }
   });
 
+  test('the gastos of a provider of insumos, and of a farmer, go in the report (17 Dec 2026)', () async {
+    final gastos = [
+      for (var i = 0; i < 60; i++)
+        {'id': 'EX-$i', 'expense_date': '2026-11-19', 'category': 'Insumos', 'description': 'Abono', 'amount': 100, 'debe': i.isEven ? 100 : 0, 'situacion': i.isEven ? 'Pendiente' : 'Pagado'},
+    ];
+    int paginas(List<int> bytes) => RegExp(r'/Type\s*/Page(?!s)').allMatches(latin1.decode(bytes)).length;
+    Future<int> generar(Map<String, dynamic> r) async =>
+        paginas(await ProveedorPdfService.generarBytes(r, businessName: 'Negocio Ejemplo', base: pw.Font.helvetica(), bold: pw.Font.helveticaBold()));
+    final extra = {'gastos_lista': gastos, 'gastos': {'n': 60, 'total': 6000, 'pagado': 3000, 'debe': 3000}, 'le_debemos': 3000};
+    final insumos = {...reporte(dueno: true, compras: 0), 'agricultor': false, 'adelantos_lista': [], 'dinero': {'comprado': 0, 'debe': 0}, ...extra};
+    expect(await generar(insumos), greaterThan(1)); // 60 rows continue on the next page
+    expect(await generar({...reporte(dueno: true), ...extra}), greaterThan(1));
+    expect(await generar({...reporte(dueno: true), 'gastos_lista': null}), 1); // not read: the report still comes, and says so
+    expect(ProveedorPdfService.nombreGasto({'category': 'Insumos', 'description': ' '}), 'Insumos');
+  });
+
   test('with evidence (10 Nov 2026): one page per record with all its images, more than 9 continue, and a page when none downloaded', () async {
     int paginas(List<int> bytes) => RegExp(r'/Type\s*/Page(?!s)').allMatches(latin1.decode(bytes)).length;
     // A 1 x 1 PNG, fake.

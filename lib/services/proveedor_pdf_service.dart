@@ -136,6 +136,18 @@ class ProveedorPdfService {
   static bool adelantoActivo(Map<String, dynamic> a) =>
       ((a['saldo'] as num?)?.toDouble() ?? double.tryParse('${a['saldo']}') ?? 0) > 0;
 
+  /// Un gasto que falta pagar, entero o en parte (la situación la pone el servidor).
+  static bool gastoActivo(Map<String, dynamic> g) => g['situacion'] != 'Pagado';
+
+  /// Un proveedor que no es agricultor ni comprador muestra todos sus gastos, también los pagados (17 dic 2026).
+  static bool abreConTodo(Map<String, dynamic> p) => p['agricultor'] != true && p['comprador'] != true;
+
+  /// "Insumos: Abono", o sólo la categoría.
+  static String nombreGasto(Map<String, dynamic> g) {
+    final d = '${g['description'] ?? ''}'.trim();
+    return '${g['category'] ?? 'Gasto'}${d.isEmpty ? '' : ': $d'}';
+  }
+
   /// [base] y [bold] sólo para las pruebas (sin internet); en la app se usa Noto Sans, como el PDF del pedido.
   ///
   /// [evidencias] (reporte con evidencias, General Manager 10 nov 2026): después del reporte, una página por cada imagen.
@@ -155,6 +167,11 @@ class ProveedorPdfService {
     final dinero = reporte['dinero'] == null ? null : _mapa(reporte['dinero']);
     final adelantos = _lista(reporte['adelantos_lista']);
     final cuentas = _lista(reporte['cuentas']);
+    // Sus gastos (17 dic 2026; sólo dueños), con el mismo criterio que el perfil.
+    final todosGastos = _lista(reporte['gastos_lista']);
+    final gastos = todosGastos.where((g) => abreConTodo(reporte) || gastoActivo(g)).toList();
+    final totalGastos = _mapa(reporte['gastos']);
+    final soloGastos = todosGastos.isNotEmpty && _lista(reporte['compras_lista']).isEmpty && adelantos.isEmpty;
     // El último adelanto (la lista viene del más nuevo al más antiguo; sólo dueños).
     final ultimoAdelanto = adelantos.isEmpty ? null : adelantos.map((a) => '${a['fecha'] ?? ''}').reduce((a, b) => a.compareTo(b) >= 0 ? a : b);
     final abiertos = adelantos.fold<double>(0, (s, a) => s + ((a['saldo'] as num?)?.toDouble() ?? double.tryParse('${a['saldo']}') ?? 0));
@@ -206,8 +223,12 @@ class ProveedorPdfService {
           child: pw.Row(children: [
             // Sin "Es" ni "Compras" (General Manager, 12 nov 2026); el último adelanto, para dueños.
             pw.Expanded(child: _metaChip('Moneda', 'PEN - Soles')),
-            pw.Expanded(child: _metaChip('Última compra', resumen['ultima'] == null ? '—' : fecha(resumen['ultima']))),
-            if (esDueno) pw.Expanded(child: _metaChip('Último adelanto', ultimoAdelanto == null || ultimoAdelanto.isEmpty ? '—' : fecha(ultimoAdelanto))),
+            // Un proveedor de sólo gastos no tiene compras de café ni adelantos: su último gasto (vienen del más nuevo).
+            if (soloGastos)
+              pw.Expanded(child: _metaChip('Último gasto', fecha(todosGastos.first['expense_date'])))
+            else
+              pw.Expanded(child: _metaChip('Última compra', resumen['ultima'] == null ? '—' : fecha(resumen['ultima']))),
+            if (esDueno && !soloGastos) pw.Expanded(child: _metaChip('Último adelanto', ultimoAdelanto == null || ultimoAdelanto.isEmpty ? '—' : fecha(ultimoAdelanto))),
           ]),
         ),
         pw.SizedBox(height: 12),
@@ -289,8 +310,33 @@ class ProveedorPdfService {
           ),
         ],
 
+        // ── GASTOS ──
+        if (gastos.isNotEmpty) ...[
+          pw.SizedBox(height: 12),
+          ..._tabla(
+            'GASTOS',
+            ['Fecha', 'Gasto', 'Total', 'Falta pagar', 'Estado'],
+            [
+              for (final g in gastos)
+                [
+                  fecha(g['expense_date']),
+                  nombreGasto(g),
+                  soles(g['amount']),
+                  ((g['debe'] as num?) ?? 0) > 0 ? soles(g['debe']) : '—',
+                  '${g['situacion'] ?? ''}'
+                ],
+            ],
+            {2, 3},
+            anchos: {1: const pw.FlexColumnWidth()},
+          ),
+        ],
+        if (reporte.containsKey('gastos_lista') && reporte['gastos_lista'] == null) ...[
+          pw.SizedBox(height: 12),
+          pw.Text('Este reporte no incluye sus gastos: no se pudieron cargar.', style: const pw.TextStyle(fontSize: 9, color: _textGrey)),
+        ],
+
         // ── RESUMEN ──
-        if (dinero != null) ...[
+        if (dinero != null || soloGastos) ...[
           pw.SizedBox(height: 12),
           pw.Row(children: [
             pw.Expanded(child: pw.SizedBox()),
@@ -299,9 +345,19 @@ class ProveedorPdfService {
               child: pw.Container(
                 decoration: pw.BoxDecoration(border: pw.Border.all(color: _cardBorder), borderRadius: pw.BorderRadius.circular(6)),
                 child: pw.Column(children: [
-                  _lineaResumen('Comprado:', soles(dinero['comprado'])),
-                  pw.Divider(height: 1, thickness: 0.5, color: _cardBorder),
-                  _lineaResumen('Adelantos abiertos:', soles(abiertos)),
+                  if (soloGastos) ...[
+                    _lineaResumen('Gastos:', soles(totalGastos['total'])),
+                    pw.Divider(height: 1, thickness: 0.5, color: _cardBorder),
+                    _lineaResumen('Ya pagado:', '- ${soles(totalGastos['pagado'])}'),
+                  ] else ...[
+                    _lineaResumen('Comprado:', soles(dinero?['comprado'])),
+                    pw.Divider(height: 1, thickness: 0.5, color: _cardBorder),
+                    _lineaResumen('Adelantos abiertos:', soles(abiertos)),
+                    if (todosGastos.isNotEmpty) ...[
+                      pw.Divider(height: 1, thickness: 0.5, color: _cardBorder),
+                      _lineaResumen('Gastos por pagar:', soles(totalGastos['debe'])),
+                    ],
+                  ],
                   pw.Container(
                     padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     decoration: const pw.BoxDecoration(
@@ -309,7 +365,7 @@ class ProveedorPdfService {
                     child: pw.Row(children: [
                       pw.Expanded(
                           child: pw.Text('LE DEBEMOS:', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: PdfColors.white))),
-                      pw.Text(soles(dinero['debe']), style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),
+                      pw.Text(soles(reporte['le_debemos'] ?? dinero?['debe']), style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),
                     ]),
                   ),
                 ]),

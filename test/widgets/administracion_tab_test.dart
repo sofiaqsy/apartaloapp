@@ -3508,6 +3508,88 @@ void main() {
     }
   });
 
+  // A provider of insumos: no coffee and no advances, only gastos (General Manager, 17 Dec 2026). Invented data.
+  Future<void> abrirConGastos(WidgetTester tester, {bool agricultor = false, bool sinCargar = false}) async {
+    await abrir(tester, rol: 'owner');
+    Future<http.Response> conGastos(http.Request req) async {
+      final r = await responder(req);
+      if (req.url.path.endsWith('/proveedores/P-0001')) {
+        final body = jsonDecode(r.body) as Map<String, dynamic>;
+        final p = body['proveedor'] as Map<String, dynamic>;
+        if (!agricultor) {
+          p.addAll({'nombre': 'Agro Ejemplo', 'tipo': 'business', 'agricultor': false, 'vende': null, 'recientes': [], 'adelantos_lista': [],
+            'compras': {'n': 0, 'kg': 0, 'ultima': null}, 'dinero': {'comprado': 0, 'debe': 0}, 'adelantos': {'n': 0, 'saldo': 0}});
+        }
+        p['gastos_lista'] = sinCargar ? null : [
+          {'id': 'EX-0103', 'expense_date': '2026-11-19', 'category': 'Insumos', 'description': 'Abono', 'amount': 300, 'status': 'Pendiente de pago', 'debe': 300, 'situacion': 'Pendiente', 'credito': true},
+          {'id': 'EX-0102', 'expense_date': '2026-11-19', 'category': 'Insumos', 'description': null, 'amount': 210, 'status': 'Pendiente de pago', 'pagado': 190, 'falta': 20, 'debe': 20, 'situacion': 'Pagado en parte'},
+          {'id': 'EX-0101', 'expense_date': '2026-10-02', 'category': 'Insumos', 'description': 'Cal', 'amount': 1100, 'status': 'Pagado', 'debe': 0, 'situacion': 'Pagado'},
+        ];
+        if (!sinCargar) {
+          p['gastos'] = {'n': 3, 'total': 1610, 'pagado': 1290, 'debe': 320};
+          p['le_debemos'] = agricultor ? 620 : 320;
+        }
+        return http.Response(jsonEncode(body), 200);
+      }
+      if (req.url.path.endsWith('/proveedores/P-0001/reporte') && !agricultor) {
+        return http.Response(jsonEncode({'reporte': {'compras_lista': []}}), 200);
+      }
+      return r;
+    }
+
+    await http.runWithClient(() async {
+      await tester.tap(find.text('Compras'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Proveedores'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pedro Ramírez Ñique'));
+      await tester.pumpAndSettle();
+    }, () => MockClient(conGastos));
+  }
+
+  Future<void> bajarHasta(WidgetTester tester, String t) async {
+    final lista = find.ancestor(of: find.text('Ver también lo cerrado'), matching: find.byType(Scrollable)).first;
+    for (var i = 0; i < 20 && find.text(t).evaluate().isEmpty; i++) {
+      await tester.drag(lista, const Offset(0, -120));
+      await tester.pumpAndSettle();
+    }
+  }
+
+  testWidgets('a provider of insumos opens with all its gastos, paid too, and what we owe (17 Dec 2026)', (tester) async {
+    await abrirConGastos(tester);
+    expect(find.text('GASTOS'), findsOneWidget);
+    for (final t in ['Insumos: Abono', 'Pendiente', 'Falta S/ 20', 'Insumos: Cal', 'Pagado', 'S/ 1,100']) {
+      expect(find.text(t), findsOneWidget, reason: t);
+    }
+    expect(find.text('COMPRAS'), findsNothing);
+    await bajarHasta(tester, 'LE DEBEMOS:');
+    expect(find.text('S/ 1,610'), findsOneWidget);
+    expect(find.text('− S/ 1,290'), findsOneWidget);
+    expect(find.text('S/ 320'), findsOneWidget);
+    expect(find.text('Comprado:'), findsNothing); // it sells no coffee
+    // A row opens the same detail as the Gastos tab.
+    await tester.ensureVisible(find.text('Insumos: Abono'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Insumos: Abono'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('EX-0103'), findsWidgets);
+  });
+
+  testWidgets('a farmer with gastos shows only the ones to pay, added to the coffee we owe', (tester) async {
+    await abrirConGastos(tester, agricultor: true);
+    await bajarHasta(tester, 'GASTOS');
+    expect(find.text('Insumos: Cal'), findsNothing); // paid: with Ver también lo cerrado
+    await bajarHasta(tester, 'LE DEBEMOS:');
+    expect(find.text('Gastos por pagar:'), findsOneWidget);
+    expect(find.text('S/ 620'), findsOneWidget);
+  });
+
+  testWidgets('when the gastos could not be read, the profile says so', (tester) async {
+    await abrirConGastos(tester, agricultor: true, sinCargar: true);
+    await bajarHasta(tester, 'LE DEBEMOS:');
+    expect(find.textContaining('No se pudieron cargar sus gastos'), findsOneWidget);
+  });
+
   testWidgets('a provider shows only what is active; Ver también lo cerrado shows the paid and the settled (18 Nov 2026)', (tester) async {
     await abrir(tester, rol: 'owner');
     Future<http.Response> conCerradas(http.Request req) async {

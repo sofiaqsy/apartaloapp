@@ -2886,7 +2886,10 @@ class _ProveedorDetalleScreenState extends State<_ProveedorDetalleScreen> {
 
   // Por defecto sólo lo activo: compras por pagar y adelantos con saldo (General Manager, 18 nov 2026); el chip muestra
   // también lo cerrado (pagado, liquidado).
-  bool _verCerradas = false;
+  // Un proveedor que no es agricultor ni comprador abre con todo (General Manager, 17 dic 2026: "I can't see all the
+  // insumos"): lo que se le compra son gastos, casi siempre ya pagados. El chip manda cuando se toca.
+  bool? _cerradasElegido;
+  bool get _verCerradas => _cerradasElegido ?? (_p != null && ProveedorPdfService.abreConTodo(_p!));
 
   static num _suma(List<Map<String, dynamic>> filas, String campo) =>
       filas.fold<num>(0, (s, f) => s + ((f[campo] as num?) ?? num.tryParse('${f[campo]}') ?? 0));
@@ -3222,6 +3225,13 @@ class _ProveedorDetalleScreenState extends State<_ProveedorDetalleScreen> {
         if (_verCerradas || c['situacion'] == null || ProveedorPdfService.compraActiva(c)) c
     ];
     final adelantosVer = [for (final a in listaAdelantos) if (_verCerradas || ProveedorPdfService.adelantoActivo(a)) a];
+    // Sus gastos (insumos, servicios...), sólo para dueños: los manda el servidor con su estado y lo que falta pagar.
+    final gastos = p == null ? const <Map<String, dynamic>>[] : _lista(p['gastos_lista']);
+    final gastosVer = [for (final g in gastos) if (_verCerradas || ProveedorPdfService.gastoActivo(g)) g];
+    final totalGastos = p == null || p['gastos'] == null ? const <String, dynamic>{} : _mapa(p['gastos']);
+    final gastosSinCargar = p != null && p.containsKey('gastos_lista') && p['gastos_lista'] == null;
+    // Con sólo gastos, el resumen habla sólo de gastos.
+    final soloGastos = gastos.isNotEmpty && (_comprasReporte ?? recientes).isEmpty && listaAdelantos.isEmpty;
     final puedeEditar = p != null && p['puede_editar'] == true;
     final procesos = p == null ? const <String>[] : [for (final a in (p['procesos'] as List? ?? const [])) _areas['$a'] ?? '$a'];
     final es = p == null
@@ -3288,7 +3298,7 @@ class _ProveedorDetalleScreenState extends State<_ProveedorDetalleScreen> {
                 // como pagado desde adelantos para los dueños. Datos va al final.
                 // Como el reporte del proveedor (General Manager, 18 nov 2026): COMPRAS y ADELANTOS en tablas y el resumen con
                 // LE DEBEMOS. Cada fila abre su detalle; la compra, con Marcar como pagado desde adelantos (dueños).
-                if ((_comprasReporte ?? recientes).isNotEmpty || listaAdelantos.isNotEmpty)
+                if ((_comprasReporte ?? recientes).isNotEmpty || listaAdelantos.isNotEmpty || gastos.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: Align(
@@ -3296,7 +3306,7 @@ class _ProveedorDetalleScreenState extends State<_ProveedorDetalleScreen> {
                       child: FilterChip(
                         label: const Text('Ver también lo cerrado'),
                         selected: _verCerradas,
-                        onSelected: (v) => setState(() => _verCerradas = v),
+                        onSelected: (v) => setState(() => _cerradasElegido = v),
                       ),
                     ),
                   ),
@@ -3340,7 +3350,47 @@ class _ProveedorDetalleScreenState extends State<_ProveedorDetalleScreen> {
                         ),
                     ],
                   ),
-                if (dinero != null)
+                if (gastosSinCargar)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: Text('No se pudieron cargar sus gastos. Desliza hacia abajo para intentarlo de nuevo.',
+                        style: TextStyle(color: Colors.grey.shade700)),
+                  ),
+                if (gastosVer.isEmpty && gastos.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text('Sin gastos por pagar.', style: TextStyle(color: Colors.grey.shade700)),
+                  ),
+                if (gastosVer.isNotEmpty)
+                  _TablaReporte(
+                    titulo: 'GASTOS',
+                    columnas: const [('Fecha', 3, false), ('Gasto', 4, false), ('Total', 3, true), ('Estado', 4, false)],
+                    filas: [
+                      for (final g in gastosVer)
+                        (
+                          [
+                            _fechaCorta(g['expense_date']),
+                            ProveedorPdfService.nombreGasto(g),
+                            _soles(g['amount']),
+                            // Pagado en parte dice cuánto falta.
+                            g['situacion'] == 'Pagado en parte' ? 'Falta ${_soles(g['debe'])}' : '${g['situacion'] ?? ''}',
+                          ],
+                          // El mismo detalle de la pestaña Gastos; si se edita o se anula, se vuelve a pedir todo.
+                          () async {
+                            if (await _abrirPantalla<bool>(context, _GastoDetalleScreen(gasto: g, esDueno: puedeEditar)) == true && mounted) _cargar();
+                          },
+                        ),
+                    ],
+                  ),
+                if (soloGastos)
+                  _ResumenReporte(
+                    lineas: [
+                      ('Gastos:', _soles(totalGastos['total'])),
+                      ('Ya pagado:', '− ${_soles(totalGastos['pagado'])}'),
+                    ],
+                    debe: _soles(p['le_debemos']),
+                  )
+                else if (dinero != null)
                   _ResumenReporte(
                     // Sólo lo pendiente (General Manager, 18 nov 2026: "Comprado pendiente de pago"): el total de las compras
                     // que faltan pagar y lo que ya se les pagó; con "Ver también lo cerrado", todo lo comprado.
@@ -3350,12 +3400,15 @@ class _ProveedorDetalleScreenState extends State<_ProveedorDetalleScreen> {
                             if (_suma(comprasVer, 'total') - _suma(comprasVer, 'debe') > 0)
                               ('Ya pagado de esas compras:', '− ${_soles(_suma(comprasVer, 'total') - _suma(comprasVer, 'debe'))}'),
                             ('Adelantos abiertos:', _soles(adelantos == null ? 0 : (adelantos['saldo'] ?? 0))),
+                            if (gastos.isNotEmpty) ('Gastos por pagar:', _soles(totalGastos['debe'])),
                           ]
                         : [
                             ('Comprado:', _soles(dinero['comprado'])),
                             ('Adelantos abiertos:', _soles(adelantos == null ? 0 : (adelantos['saldo'] ?? 0))),
+                            if (gastos.isNotEmpty) ('Gastos por pagar:', _soles(totalGastos['debe'])),
                           ],
-                    debe: _soles(dinero['debe']),
+                    // Con los gastos que faltan pagar; sin ellos (sin señal o servidor anterior), sólo el café.
+                    debe: _soles(p['le_debemos'] ?? dinero['debe']),
                   ),
                 // Dueños: cada cuenta se toca para editarla o quitarla; sin dueño no llegan cuentas.
                 if (puedeEditar) ...[
@@ -3415,12 +3468,14 @@ class _TablaReporte extends StatelessWidget {
         border: const Border(bottom: BorderSide(color: _bordeReporte, width: 0.8)),
       ),
       child: Row(children: [
-        for (var i = 0; i < columnas.length; i++)
+        for (var i = 0; i < columnas.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8), // un monto a la derecha no toca el texto que sigue
           Expanded(
             flex: columnas[i].$2,
             child: Text(i < celdas.length ? celdas[i] : '',
                 textAlign: columnas[i].$3 ? TextAlign.right : TextAlign.left, style: estilo, maxLines: 2, overflow: TextOverflow.ellipsis),
           ),
+        ],
         SizedBox(width: 18, child: onTap == null ? null : const Icon(Icons.chevron_right, size: 16, color: _grisReporte)),
       ]),
     );
