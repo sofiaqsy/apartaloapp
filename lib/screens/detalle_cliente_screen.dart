@@ -11,6 +11,20 @@ import 'crear_pedido_screen.dart';
 import 'tabs/administracion_tab.dart' show fichaPedidoCliente, generarReportePdf;
 import 'tabs/pedidos/widgets/detalle_pedido/detalle_pedido_sheet.dart';
 
+/// A Peruvian WhatsApp with its 51 (the server uses the same rule): 9 digits starting with 9, with or without 51.
+String? whatsappCon51(String texto) {
+  final d = texto.replaceAll(RegExp(r'[^0-9]'), '');
+  if (RegExp(r'^9\d{8}$').hasMatch(d)) return '51$d';
+  if (RegExp(r'^519\d{8}$').hasMatch(d)) return d;
+  return null;
+}
+
+/// What the person sees in the box: the 9 digits, without the 51 that the box already shows.
+String whatsappSin51(String texto) {
+  final d = texto.replaceAll(RegExp(r'[^0-9]'), '');
+  return RegExp(r'^519\d{8}$').hasMatch(d) ? d.substring(2) : texto.trim();
+}
+
 class DetalleClienteScreen extends StatefulWidget {
   final Map<String, dynamic>? cliente;
 
@@ -75,9 +89,8 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
     return 'Cliente';
   }
 
-  String get _whatsappLimpio {
-    return _whatsappController.text.trim().replaceAll(RegExp(r'[^0-9]'), '');
-  }
+  /// With the 51 in front, as it is saved and as wa.me needs it.
+  String get _whatsappLimpio => whatsappCon51(_whatsappController.text) ?? _whatsappController.text.replaceAll(RegExp(r'[^0-9]'), '');
 
   @override
   void initState() {
@@ -115,7 +128,7 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
             if ((c['nombreNegocio'] ?? '').toString().isNotEmpty)
               _nombreNegocioController.text = c['nombreNegocio'];
             if ((c['whatsapp'] ?? c['telefono'] ?? '').toString().isNotEmpty)
-              _whatsappController.text = c['whatsapp'] ?? c['telefono'] ?? '';
+              _whatsappController.text = whatsappSin51(c['whatsapp'] ?? c['telefono'] ?? '');
             if ((c['telefono'] ?? '').toString().isNotEmpty)
               _telefonoController.text = c['telefono'];
             if ((c['email'] ?? '').toString().isNotEmpty)
@@ -188,7 +201,7 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
   void _initControllers() {
     final c = widget.cliente ?? {};
 
-    _whatsappController = TextEditingController(text: c['whatsapp'] ?? '');
+    _whatsappController = TextEditingController(text: whatsappSin51(c['whatsapp'] ?? ''));
     _nombreNegocioController = TextEditingController(text: c['nombreNegocio'] ?? c['nombre'] ?? '');
     _nombreResponsableController = TextEditingController(text: c['nombreResponsable'] ?? '');
     _telefonoController = TextEditingController(text: c['telefono'] ?? '');
@@ -368,7 +381,7 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
     setState(() => _isLoading = true);
 
     final datos = {
-      'whatsapp': _whatsappController.text.trim(),
+      'whatsapp': _whatsappLimpio,
       'nombreNegocio': _nombreNegocioController.text.trim(),
       'nombreResponsable': _nombreResponsableController.text.trim(),
       'telefono': _telefonoController.text.trim(),
@@ -567,7 +580,7 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
-                                    _whatsappController.text,
+                                    '+$_whatsappLimpio',
                                     style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.9)),
                                   ),
                                 ],
@@ -712,10 +725,11 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
               if (_esDueno) TextButton(onPressed: _cambiarVendedor, child: const Text('Cambiar vendedor')),
             ]),
           ),
-        _buildCampo(label: 'WhatsApp *', controller: _whatsappController, hint: '51999888777', icon: Icons.phone, keyboard: TextInputType.phone, validator: (v) => v == null || v.isEmpty ? 'Requerido' : null),
+        // Only the 9 digits: the 51 is shown in front and added by itself (General Manager, 23 Dec 2026).
+        _buildCampo(label: 'WhatsApp *', controller: _whatsappController, hint: '999 888 777', prefijo: '+51 ', icon: Icons.phone, keyboard: TextInputType.phone,
+            validator: (v) => whatsappCon51(v ?? '') == null ? 'Escribe los 9 dígitos, empezando con 9.' : null),
         _buildCampo(label: 'Nombre del Negocio', controller: _nombreNegocioController, hint: 'Café Aromático', icon: Icons.store),
         _buildCampo(label: 'Responsable', controller: _nombreResponsableController, hint: 'Juan Pérez', icon: Icons.badge),
-        _buildCampo(label: 'Teléfono', controller: _telefonoController, hint: '01 234 5678', icon: Icons.phone_android, keyboard: TextInputType.phone),
         _buildCampo(label: 'Email', controller: _emailController, hint: 'correo@ejemplo.com', icon: Icons.email, keyboard: TextInputType.emailAddress),
         const SizedBox(height: 8),
         const Text('Estado', style: TextStyle(fontWeight: FontWeight.w500, fontSize: 13)),
@@ -1091,6 +1105,7 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
     required String label,
     required TextEditingController controller,
     String? hint,
+    String? prefijo,
     IconData? icon,
     TextInputType? keyboard,
     int maxLines = 1,
@@ -1114,6 +1129,8 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
             decoration: InputDecoration(
               hintText: hint,
               hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 14),
+              prefixText: prefijo,
+              prefixStyle: const TextStyle(fontSize: 15, color: Colors.black87),
               prefixIcon: icon != null ? Icon(icon, size: 18, color: Colors.grey.shade400) : null,
               filled: true,
               fillColor: Colors.grey.shade50,
