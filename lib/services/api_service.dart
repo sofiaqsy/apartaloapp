@@ -347,6 +347,7 @@ class ApiService {
     bool predeterminada = false,
     bool visible = true,
     List<String> molienda = const [],
+    Map<String, double?> paquete = const {},
   }) async {
     try {
       final response = await http.post(
@@ -364,6 +365,7 @@ class ApiService {
           'predeterminada': predeterminada,
           'visible': visible,
           'molienda': molienda,
+          ...paquete,
         }),
       ).timeout(const Duration(seconds: 10));
       final data = jsonDecode(response.body);
@@ -388,9 +390,11 @@ class ApiService {
     bool? predeterminada,
     bool? visible,
     List<String>? molienda,
+    Map<String, double?>? paquete,
   }) async {
     try {
       final body = <String, dynamic>{};
+      if (paquete != null) body.addAll(paquete); // peso y caja; null borra el valor
       if (contenido != null) body['contenido'] = contenido;
       if (unidad != null) body['unidad'] = unidad;
       if (precio != null) body['precio'] = precio;
@@ -1933,6 +1937,11 @@ class Presentacion {
   final List<String> molienda;
   final String? imageUrl;
   final List<FotoPresentacion> fotos;
+  // Optional, for the delivery (24 Dec 2026): one unit ready to ship.
+  final double? pesoKg;
+  final double? cajaLargo;
+  final double? cajaAncho;
+  final double? cajaAlto;
 
   const Presentacion({
     required this.id,
@@ -1949,6 +1958,10 @@ class Presentacion {
     required this.molienda,
     this.imageUrl,
     this.fotos = const [],
+    this.pesoKg,
+    this.cajaLargo,
+    this.cajaAncho,
+    this.cajaAlto,
   });
 
   factory Presentacion.fromMap(Map<String, dynamic> m) => Presentacion(
@@ -1966,6 +1979,10 @@ class Presentacion {
         molienda:      (m['molienda'] as List?)?.map((e) => e.toString()).toList() ?? [],
         imageUrl:      (m['imageUrl'] ?? m['image_url']) as String?,
         fotos:         ((m['fotos'] as List?) ?? const []).map((f) => FotoPresentacion.fromMap(Map<String, dynamic>.from(f as Map))).toList(),
+        pesoKg:        (m['pesoKg'] as num?)?.toDouble(),
+        cajaLargo:     (m['cajaLargo'] as num?)?.toDouble(),
+        cajaAncho:     (m['cajaAncho'] as num?)?.toDouble(),
+        cajaAlto:      (m['cajaAlto'] as num?)?.toDouble(),
       );
 
   String get etiqueta => etiquetaPresentacion(contenido, unidad);

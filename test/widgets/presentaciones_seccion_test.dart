@@ -251,8 +251,13 @@ void main() {
       expect(cancelado, 1);
       expect(_guardado, isNull);
 
-      await t.enterText(find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Contenido'), '500');
-      await t.enterText(find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Precio público'), '45');
+      // The form is longer since 24 Dec 2026 (Para el envío): scroll to each field first.
+      final contenido = find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Contenido');
+      final precio = find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Precio público');
+      await t.ensureVisible(contenido);
+      await t.enterText(contenido, '500');
+      await t.ensureVisible(precio);
+      await t.enterText(precio, '45');
       await t.pump();
       await t.ensureVisible(find.text('Crear presentación'));
       await t.tap(find.text('Crear presentación'));

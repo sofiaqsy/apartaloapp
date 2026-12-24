@@ -2055,6 +2055,7 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
             predeterminada: d.predeterminada,
             visible: d.visible,
             molienda: d.molienda,
+            paquete: d.paquete,
           )
         : await ApiService.crearPresentacion(
             productId: productId,
@@ -2068,6 +2069,7 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
             predeterminada: d.predeterminada,
             visible: d.visible,
             molienda: d.molienda,
+            paquete: d.paquete,
           );
     if (!result.isSuccess) return result.error ?? 'No se pudo guardar la presentación';
     await _cargarPresentaciones(silencioso: true);

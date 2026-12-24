@@ -263,4 +263,32 @@ void main() {
       });
     }
   });
+
+  group('para el envío (24 Dec 2026)', () {
+    testWidgets('peso y caja se envían; vacíos van como null', (t) async {
+      final h = await _pump(t, size: const Size(400, 2000));
+      await t.enterText(campo('Contenido'), '15');
+      await t.enterText(campo('Precio público'), '40');
+      await t.enterText(campo('Peso (kg)'), '1,2');
+      await t.enterText(campo('Largo (cm)'), '20');
+      await t.enterText(campo('Alto (cm)'), '40');
+      await t.tap(find.text('Crear presentación'));
+      await t.pumpAndSettle();
+      expect(h.datos!.paquete, {'pesoKg': 1.2, 'cajaLargo': 20.0, 'cajaAncho': null, 'cajaAlto': 40.0});
+    });
+
+    testWidgets('al editar, cambiar solo el peso activa Guardar cambios', (t) async {
+      final h = await _pump(t, presentacion: _existente, size: const Size(400, 2000));
+      final boton = find.widgetWithText(FilledButton, 'Guardar cambios');
+      Finder activo() => find.byWidgetPredicate((w) => w is ButtonStyleButton && w.onPressed != null && find.descendant(of: find.byWidget(w), matching: find.text('Guardar cambios')).evaluate().isNotEmpty);
+      expect(activo(), findsNothing);
+      await t.enterText(campo('Peso (kg)'), '0.3');
+      await t.pump();
+      expect(activo(), findsOneWidget);
+      await t.tap(find.text('Guardar cambios'));
+      await t.pumpAndSettle();
+      expect(h.datos!.paquete['pesoKg'], 0.3);
+      expect(boton, isNotNull);
+    });
+  });
 }

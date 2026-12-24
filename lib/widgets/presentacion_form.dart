@@ -15,6 +15,8 @@ class PresentacionDatos {
   final bool predeterminada;
   final bool visible;
   final List<String> molienda;
+  /// Peso (kg) y caja (cm) de una unidad lista para enviar; null = vacío. Claves del servidor.
+  final Map<String, double?> paquete;
 
   const PresentacionDatos({
     required this.contenido,
@@ -27,6 +29,7 @@ class PresentacionDatos {
     this.predeterminada = false,
     this.visible = true,
     this.molienda = const [],
+    this.paquete = const {},
   });
 }
 
@@ -67,6 +70,10 @@ class _PresentacionFormState extends State<PresentacionForm> {
   late final TextEditingController _cantidadB2b;
   late final TextEditingController _pedidoMinimo;
   late final TextEditingController _stock;
+  late final TextEditingController _peso;
+  late final TextEditingController _largo;
+  late final TextEditingController _ancho;
+  late final TextEditingController _alto;
   late String _unidad;
   late bool _predeterminada;
   late bool _visible;
@@ -95,18 +102,38 @@ class _PresentacionFormState extends State<PresentacionForm> {
     _predeterminada = p?.predeterminada ?? false;
     _visible = p?.visible ?? true;
     _molienda = List<String>.from(p?.molienda ?? const []);
-    for (final c in [_contenido, _precio, _precioB2b, _cantidadB2b, _pedidoMinimo, _stock]) {
+    _peso = TextEditingController(text: p?.pesoKg != null ? _num(p!.pesoKg!) : '');
+    _largo = TextEditingController(text: p?.cajaLargo != null ? _num(p!.cajaLargo!) : '');
+    _ancho = TextEditingController(text: p?.cajaAncho != null ? _num(p!.cajaAncho!) : '');
+    _alto = TextEditingController(text: p?.cajaAlto != null ? _num(p!.cajaAlto!) : '');
+    for (final c in _controles) {
       c.addListener(_alEditar);
     }
   }
 
   @override
   void dispose() {
-    for (final c in [_contenido, _precio, _precioB2b, _cantidadB2b, _pedidoMinimo, _stock]) {
+    for (final c in _controles) {
       c.dispose();
     }
     super.dispose();
   }
+
+  List<TextEditingController> get _controles =>
+      [_contenido, _precio, _precioB2b, _cantidadB2b, _pedidoMinimo, _stock, _peso, _largo, _ancho, _alto];
+
+  /// Empty or not a positive number -> null.
+  double? _positivo(TextEditingController c) {
+    final v = _decimal(c);
+    return (v != null && v > 0) ? v : null;
+  }
+
+  Map<String, double?> get _paquete => {
+        'pesoKg': _positivo(_peso),
+        'cajaLargo': _positivo(_largo),
+        'cajaAncho': _positivo(_ancho),
+        'cajaAlto': _positivo(_alto),
+      };
 
   void _alEditar() {
     if (mounted) setState(() { _errorContenido = null; _errorPrecio = null; _errorGeneral = null; });
@@ -136,6 +163,7 @@ class _PresentacionFormState extends State<PresentacionForm> {
       predeterminada: _predeterminada,
       visible: _visible,
       molienda: _molienda,
+      paquete: _paquete,
     );
   }
 
@@ -153,7 +181,11 @@ class _PresentacionFormState extends State<PresentacionForm> {
         (widget.stockManual && (_entero(_stock) ?? 0) != p.stock) ||
         _predeterminada != p.predeterminada ||
         _visible != p.visible ||
-        _molienda.join(',') != p.molienda.join(',');
+        _molienda.join(',') != p.molienda.join(',') ||
+        _positivo(_peso) != p.pesoKg ||
+        _positivo(_largo) != p.cajaLargo ||
+        _positivo(_ancho) != p.cajaAncho ||
+        _positivo(_alto) != p.cajaAlto;
   }
 
   Future<void> _guardar() async {
@@ -255,6 +287,29 @@ class _PresentacionFormState extends State<PresentacionForm> {
           ],
         ),
         ],
+        const SizedBox(height: FincasSpacing.l),
+        const Text('Para el envío (opcional)', style: FincasText.label),
+        const Text('Una unidad lista para enviar. Sirve para calcular el paquete y el precio del envío.', style: FincasText.caption),
+        const SizedBox(height: FincasSpacing.s),
+        _campo('Peso (kg)', _peso, hint: 'Ej: 1.2', decimal: true),
+        const SizedBox(height: FincasSpacing.field),
+        if (apilar) ...[
+          _campo('Largo (cm)', _largo, hint: 'Ej: 20', decimal: true),
+          const SizedBox(height: FincasSpacing.field),
+          _campo('Ancho (cm)', _ancho, hint: 'Ej: 20', decimal: true),
+          const SizedBox(height: FincasSpacing.field),
+          _campo('Alto (cm)', _alto, hint: 'Ej: 40', decimal: true),
+        ] else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _campo('Largo (cm)', _largo, hint: '20', decimal: true)),
+              const SizedBox(width: FincasSpacing.s),
+              Expanded(child: _campo('Ancho (cm)', _ancho, hint: '20', decimal: true)),
+              const SizedBox(width: FincasSpacing.s),
+              Expanded(child: _campo('Alto (cm)', _alto, hint: '40', decimal: true)),
+            ],
+          ),
         const SizedBox(height: FincasSpacing.s),
         SwitchListTile(
           value: _predeterminada,
