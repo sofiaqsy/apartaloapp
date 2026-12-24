@@ -133,6 +133,8 @@ class _InfoBasicaWidgetState extends State<InfoBasicaWidget> {
     final observaciones      = widget.pedido['observaciones'] ?? '';
     final fechaActualizacion = widget.pedido['fechaActualizacion']?.toString() ?? '';
     final estados            = _buildEstados();
+    final fechaPedido        = [widget.pedido['fecha'], widget.pedido['hora']]
+        .where((e) => (e ?? '').toString().isNotEmpty).join(', ');
     final creadoPor          = InfoBasicaWidget.textoCreadoPor(widget.creadoPor);
     if (widget.soloHistorial) {
       return estados.isEmpty ? const Text('Sin historial') : _buildTimeline(estados);
@@ -142,6 +144,8 @@ class _InfoBasicaWidgetState extends State<InfoBasicaWidget> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildInfoRow(Icons.receipt_long, 'Pedido', pedidoId),
+        // The date left the header (design 2.7, 24 Dec 2026), so it is here.
+        if (fechaPedido.isNotEmpty) _buildInfoRow(Icons.event_outlined, 'Fecha', fechaPedido),
         // Quién lo creó (General Manager, 11 nov 2026: "from which canal was created?").
         if (creadoPor != null) _buildInfoRow(Icons.person_outline, 'Creado por', creadoPor),
         if (fechaActualizacion.isNotEmpty)

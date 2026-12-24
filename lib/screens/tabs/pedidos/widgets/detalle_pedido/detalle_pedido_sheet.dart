@@ -1210,10 +1210,6 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                   estadoPago: _estadoPago,
                   onClose: () => Navigator.pop(context),
                   onMenuTap: _mostrarMenuOpciones,
-                  onPdfTap: _descargarPdf,
-                  onImprimirTap: _imprimirTicket,
-                  onWhatsAppTap: tieneWhatsApp ? _abrirWhatsApp : null,
-                  onHistorialTap: _abrirHistorial,
                   onClienteTap: _abrirCliente,
                 ),
               ),
@@ -1225,6 +1221,15 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // WhatsApp, PDF, Imprimir and Ver historial: first in the content, they scroll away.
+                      AccionesPedidoWidget(
+                        pedido: widget.pedido,
+                        onPdfTap: _descargarPdf,
+                        onImprimirTap: _imprimirTicket,
+                        onWhatsAppTap: tieneWhatsApp ? _abrirWhatsApp : null,
+                        onHistorialTap: _abrirHistorial,
+                      ),
+                      const SizedBox(height: 4),
                       _seccionProductos(productos, estado),
                       if (estado != 'CANCELADO') ...[
                         const SizedBox(height: 12),
@@ -1398,10 +1403,8 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
             onEliminarEvidencia: _eliminarEvidencia,
             onRegistrarPago: _registrarPagoConComprobante,
           ),
-          if (tieneWhatsApp) ...[
-            const SizedBox(height: 16),
-            _buildBotonWhatsApp(),
-          ],
+          // The WhatsApp message button is no longer repeated here: it is the WhatsApp button at the top
+          // (General Manager, 24 Dec 2026), the same message.
         ],
       ]),
     );
@@ -1488,16 +1491,17 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
     }
 
     return Container(
-      padding: EdgeInsets.fromLTRB(20, 12, 16, 12 + MediaQuery.of(context).padding.bottom),
+      // 8 pt above the button and 20 pt below, the iPhone's safe area included (design 2.7, 24 Dec 2026).
+      padding: const EdgeInsets.fromLTRB(20, 8, 16, 20),
       decoration: const BoxDecoration(
         gradient: LinearGradient(colors: [PedidoEstilo.azul, PedidoEstilo.azulOscuro]),
       ),
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text(texto, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+            Text(texto, style: const TextStyle(color: Colors.white70, fontSize: 12)),
             Text('S/ ${total.toStringAsFixed(2)}',
-                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
+                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
           ]),
         ),
         if (boton != null) boton,
@@ -1510,7 +1514,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
         style: FilledButton.styleFrom(
           backgroundColor: Colors.white,
           foregroundColor: PedidoEstilo.azul,
-          minimumSize: const Size(0, 48),
+          minimumSize: const Size(0, 44),
           padding: const EdgeInsets.symmetric(horizontal: 20),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
