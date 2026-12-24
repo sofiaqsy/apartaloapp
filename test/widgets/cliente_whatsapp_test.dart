@@ -67,4 +67,36 @@ void main() {
     expect(find.text('Datos de Envío'), findsNothing);
     expect(find.text('NACIONAL'), findsNothing);
   });
+
+  testWidgets('Nuevo cliente guarda su dirección real como principal', (t) async {
+    t.view.physicalSize = const Size(1170, 4000);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    dotenv.testLoad(fileInput: 'API_BASE_URL=https://api.test\nBUSINESS_ID=BIZ-002');
+    SharedPreferences.setMockInitialValues({});
+    Map<String, dynamic>? direccion;
+    await http.runWithClient(() async {
+      await t.pumpWidget(const MaterialApp(home: DetalleClienteScreen()));
+      await t.pumpAndSettle();
+      expect(find.text('Dirección'), findsWidgets);
+      await t.enterText(find.widgetWithText(TextFormField, 'Av. Grau 123'), 'Jr. Inventado 456');
+      await t.enterText(find.widgetWithText(TextFormField, 'Cercado'), 'Miraflores');
+      final campos = find.byType(TextFormField);
+      await t.enterText(campos.at(0), '999888777');
+      await t.enterText(campos.at(1), 'Café Cirilo');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle();
+      await t.tap(find.byType(FloatingActionButton));
+      await t.pump(const Duration(seconds: 1));
+    }, () => MockClient((req) async {
+      if (req.url.path.endsWith('/addresses')) {
+        direccion = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response(jsonEncode({'address': {'id': 'a1'}}), 201);
+      }
+      return http.Response(jsonEncode({'success': true, 'cliente': {'id': 'c1'}}), 201);
+    }));
+    expect(direccion?['addressLine'], 'Jr. Inventado 456');
+    expect(direccion?['district'], 'Miraflores');
+    expect(direccion?['isPrimary'], true);
+  });
 }

@@ -406,6 +406,21 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
 
     setState(() => _isLoading = false);
 
+    // The new client's real address becomes its main address.
+    final idNuevo = (result.data?['id'] ?? '').toString();
+    final direccion = _direccionEnvioController.text.trim();
+    if (_esNuevo && result.isSuccess && idNuevo.isNotEmpty && direccion.isNotEmpty) {
+      final dir = await ApiService.crearDireccion(
+        clienteId: idNuevo,
+        addressLine: direccion,
+        district: _distritoEnvioController.text.trim(),
+        department: _departamentoEnvioController.text.trim(),
+        reference: _referenciaNuevaController.text.trim(),
+        isPrimary: true,
+      );
+      if (!dir.isSuccess && mounted) _showSnack('Cliente creado, pero la dirección no se guardó: agrégala en su detalle.', Colors.orange);
+    }
+
     if (result.isSuccess && mounted) {
       _showSnack(_esNuevo ? '✅ Cliente creado' : '✅ Cliente actualizado', Colors.green);
       Navigator.pop(context, true);
@@ -484,6 +499,11 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
                                   const SizedBox(height: 16),
                                 ],
                                 // Datos de Envío belong to each pedido, not to the client (General Manager, 24 Dec 2026).
+                                // A new client gives its real address here; it is saved as its main address.
+                                if (_esNuevo) ...[
+                                  _buildSeccionDireccionNueva(),
+                                  const SizedBox(height: 16),
+                                ],
                                 if (!_esNuevo && !_esInvitado) ...[
                                   const SizedBox(height: 16),
                                   _buildSeccionPedidos(),
@@ -854,6 +874,26 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
     );
   }
 
+  final _referenciaNuevaController = TextEditingController();
+
+  Widget _buildSeccionDireccionNueva() {
+    return _buildSeccion(
+      titulo: 'Dirección',
+      icon: Icons.pin_drop_rounded,
+      children: [
+        _buildCampo(label: 'Dirección', controller: _direccionEnvioController, hint: 'Av. Grau 123', icon: Icons.place),
+        const SizedBox(height: 4),
+        Row(children: [
+          Expanded(child: _buildCampo(label: 'Distrito', controller: _distritoEnvioController, hint: 'Cercado')),
+          const SizedBox(width: 16),
+          Expanded(child: _buildCampo(label: 'Departamento', controller: _departamentoEnvioController, hint: 'Lima')),
+        ]),
+        const SizedBox(height: 4),
+        _buildCampo(label: 'Referencia', controller: _referenciaNuevaController, hint: 'Frente al parque', icon: Icons.info_outline),
+      ],
+    );
+  }
+
   Widget _buildSeccionDirecciones() {
     return _buildSeccion(
       titulo: 'Direcciones',
@@ -1120,6 +1160,7 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
     _empresaEnvioController.dispose();
     _localEnvioController.dispose();
     _direccionEnvioController.dispose();
+    _referenciaNuevaController.dispose();
     _distritoEnvioController.dispose();
     _departamentoEnvioController.dispose();
     _notasController.dispose();
