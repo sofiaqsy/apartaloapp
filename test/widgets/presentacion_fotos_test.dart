@@ -60,28 +60,29 @@ void main() {
   testWidgets('without photos: title, limit hint and the add button, no thumbnails', (t) async {
     await _pump(t);
     expect(find.text('Fotos'), findsOneWidget);
-    expect(find.text('Hasta 3 fotos de esta presentación'), findsOneWidget);
-    expect(find.text('Agregar foto'), findsOneWidget);
-    expect(find.text('Quitar'), findsNothing);
+    expect(find.text('0 de 3'), findsOneWidget);
+    expect(find.text('Agregar'), findsOneWidget);
+    expect(find.byTooltip('Quitar foto'), findsNothing);
   });
 
-  testWidgets('with photos: one thumbnail and one Quitar button each', (t) async {
+  testWidgets('with photos: one thumbnail and one X (Quitar foto) each', (t) async {
     await _pump(t, fotos: [_f1, _f2]);
-    expect(find.text('Quitar'), findsNWidgets(2));
-    expect(find.text('Agregar foto'), findsOneWidget);
+    expect(find.byTooltip('Quitar foto'), findsNWidgets(2));
+    expect(find.text('2 de 3'), findsOneWidget);
+    expect(find.text('Agregar'), findsOneWidget);
   });
 
-  testWidgets('at the maximum the add button is replaced by a message', (t) async {
+  testWidgets('at the maximum there is no Agregar tile; "3 de 3" says it is full', (t) async {
     await _pump(t, fotos: [_f1, _f2, _f3]);
-    expect(find.text('Agregar foto'), findsNothing);
-    expect(find.textContaining('máximo de fotos'), findsOneWidget);
-    expect(find.text('Quitar'), findsNWidgets(3));
+    expect(find.text('Agregar'), findsNothing);
+    expect(find.text('3 de 3'), findsOneWidget);
+    expect(find.byTooltip('Quitar foto'), findsNWidgets(3));
   });
 
   group('adding', () {
     Future<void> abrirYElegir(WidgetTester t, String opcion) async {
-      await t.ensureVisible(find.text('Agregar foto'));
-      await t.tap(find.text('Agregar foto'));
+      await t.ensureVisible(find.text('Agregar'));
+      await t.tap(find.text('Agregar'));
       await t.pumpAndSettle();
       await t.tap(find.text(opcion));
       await t.pump();
@@ -89,7 +90,7 @@ void main() {
 
     testWidgets('the source sheet offers camera, gallery and cancel', (t) async {
       await _pump(t);
-      await t.tap(find.text('Agregar foto'));
+      await t.tap(find.text('Agregar'));
       await t.pumpAndSettle();
       expect(find.text('Tomar foto'), findsOneWidget);
       expect(find.text('Elegir de la galería'), findsOneWidget);
@@ -120,7 +121,7 @@ void main() {
       await t.pump();
       expect(find.text('Subiendo foto...'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsWidgets);
-      await t.tap(find.descendant(of: find.byType(PresentacionFotos), matching: find.byType(OutlinedButton)), warnIfMissed: false);
+      await t.tap(find.descendant(of: find.byType(PresentacionFotos), matching: find.byType(InkWell)).last, warnIfMissed: false);
       await t.pump();
       expect(h.subidos, hasLength(1));
       done.complete(null);
@@ -176,7 +177,7 @@ void main() {
 
     testWidgets('Cancelar in the source sheet does nothing', (t) async {
       final h = await _pump(t);
-      await t.tap(find.text('Agregar foto'));
+      await t.tap(find.text('Agregar'));
       await t.pumpAndSettle();
       await t.tap(find.text('Cancelar'));
       await t.pumpAndSettle();
@@ -187,7 +188,7 @@ void main() {
   group('removing', () {
     testWidgets('asks for confirmation and then removes that photo', (t) async {
       final h = await _pump(t, fotos: [_f1, _f2]);
-      await t.tap(find.text('Quitar').last);
+      await t.tap(find.byTooltip('Quitar foto').last);
       await t.pumpAndSettle();
       expect(find.text('Quitar foto'), findsOneWidget);
       expect(h.quitados, isEmpty);
@@ -198,7 +199,7 @@ void main() {
 
     testWidgets('Cancelar in the confirmation removes nothing', (t) async {
       final h = await _pump(t, fotos: [_f1]);
-      await t.tap(find.text('Quitar'));
+      await t.tap(find.byTooltip('Quitar foto'));
       await t.pumpAndSettle();
       await t.tap(find.text('Cancelar'));
       await t.pumpAndSettle();
@@ -208,7 +209,7 @@ void main() {
     testWidgets('a removal error is shown', (t) async {
       final h = await _pump(t, fotos: [_f1]);
       h.quitar = (_) async => 'No se pudo quitar la foto';
-      await t.tap(find.text('Quitar'));
+      await t.tap(find.byTooltip('Quitar foto'));
       await t.pumpAndSettle();
       await t.tap(find.widgetWithText(TextButton, 'Quitar').last);
       await t.pumpAndSettle();

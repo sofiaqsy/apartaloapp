@@ -1,160 +1,119 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
-import '../theme/fincas_tokens.dart';
-import 'fincas_widgets.dart';
+import 'producto_estilo.dart';
 
-/// La presentación que se muestra con su formulario abierto al entrar: la primera de la lista.
-String? primeraPresentacionAbierta(List<Presentacion> presentaciones) => presentaciones.isEmpty ? null : presentaciones.first.id;
-
-/// Una presentación del producto: contenido, precios, molienda y stock, con sus acciones.
-/// Cerrada muestra el resumen; abierta muestra su formulario ([formulario]) dentro de la misma tarjeta.
-/// El estado (predeterminada, oculta en tienda) se dice con texto, no solo con color.
-class PresentacionTile extends StatelessWidget {
-  const PresentacionTile({
+/// One presentation in the product's list (design "Producto y presentaciones", 24 Dec 2026): photo, name,
+/// price, stock and its labels, with an arrow. The whole row opens the presentation's edit screen.
+/// The state (Predeterminada, Oculta en tienda) is said with text, not only with color.
+class PresentacionFila extends StatelessWidget {
+  const PresentacionFila({
     super.key,
     required this.presentacion,
-    required this.onAlternar,
-    required this.onEliminar,
-    this.abierta = false,
-    this.formulario,
+    required this.onAbrir,
     this.simboloMoneda = 'S/',
-    this.stockManual = false,
     this.mostrarMolienda = true,
+    this.ultima = false,
   });
 
   final Presentacion presentacion;
-
-  /// Abre o cierra el formulario de esta presentación.
-  final VoidCallback onAlternar;
-  final VoidCallback onEliminar;
-  final bool abierta;
-  final Widget? formulario;
+  final VoidCallback onAbrir;
   final String simboloMoneda;
-  final bool stockManual;
   final bool mostrarMolienda;
 
-  static const _molienda = {'ground': 'Molido', 'whole': 'Grano', 'green': 'Verde'};
+  /// The last row has no line under it.
+  final bool ultima;
+
+  static const _molienda = {
+    'ground': 'Molido',
+    'whole': 'Grano',
+    'green': 'Verde'
+  };
 
   @override
   Widget build(BuildContext context) {
     final p = presentacion;
-    final molienda = p.molienda.map((m) => _molienda[m] ?? m).join(', ');
-    final imagen = p.imageUrl;
-    final detalles = <String>[
-      if (p.precioB2b != null) 'B2B $simboloMoneda ${p.precioB2b!.toStringAsFixed(2)}',
-      if (p.pedidoMinimo > 1) 'Pedido mínimo ${p.pedidoMinimo}',
-      if (mostrarMolienda && molienda.isNotEmpty) molienda,
-    ];
+    final foto = (p.imageUrl != null && p.imageUrl!.isNotEmpty)
+        ? p.imageUrl
+        : (p.fotos.isNotEmpty ? p.fotos.first.url : null);
+    final molienda = mostrarMolienda
+        ? p.molienda.map((m) => _molienda[m] ?? m).join(', ')
+        : '';
+    final sinStock = p.stock <= 0;
+    final grande = MediaQuery.textScalerOf(context).scale(16) / 16 > 1.3;
+    const estilo = TextStyle(
+        fontSize: 16, fontWeight: FontWeight.w700, color: ProductoEstilo.tinta);
+    final nombre = Text(p.etiqueta, style: estilo);
+    final precio =
+        Text('$simboloMoneda ${p.precio.toStringAsFixed(2)}', style: estilo);
 
-    final largeText = MediaQuery.textScalerOf(context).scale(16) / 16 > 1.3;
-    final stock = Text(
-      abierta ? 'Editando' : (stockManual ? 'Stock manual: ${p.stock}' : 'Stock: ${p.stock}'),
-      style: FincasText.metadata.copyWith(fontWeight: FontWeight.w600),
-    );
-    final acciones = <Widget>[
-      if (!abierta) TextButton(onPressed: onAlternar, child: const Text('Editar')),
-      TextButton(
-        onPressed: onEliminar,
-        style: TextButton.styleFrom(foregroundColor: FincasColors.error),
-        child: const Text('Eliminar'),
-      ),
-      if (abierta) TextButton(onPressed: onAlternar, child: const Text('Cerrar')),
-    ];
-
-    // Material (no una caja con color): los interruptores del formulario abierto pintan su tinta sobre él.
-    return Padding(
-      padding: const EdgeInsets.only(bottom: FincasSpacing.s),
-      child: Material(
-      color: FincasColors.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(FincasRadii.large), side: const BorderSide(color: FincasColors.border)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(FincasSpacing.l, FincasSpacing.m, FincasSpacing.l, FincasSpacing.s),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (imagen != null && imagen.isNotEmpty) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(FincasRadii.small),
-                    child: Image.network(imagen, width: 48, height: 48, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(width: 48, height: 48)),
-                  ),
-                  const SizedBox(width: FincasSpacing.m),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: FincasSpacing.s,
-                        runSpacing: FincasSpacing.xs,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onAbrir,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+              border: ultima
+                  ? null
+                  : const Border(
+                      bottom: BorderSide(color: ProductoEstilo.linea))),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: foto != null
+                    ? Image.network(foto,
+                        width: 60,
+                        height: 60,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const _SinFoto())
+                    : const _SinFoto(),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // With large text the price goes under the name so nothing is cut.
+                    if (grande) ...[nombre, precio] else
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(p.etiqueta, style: FincasText.sectionTitle),
-                          if (p.predeterminada) const FincasStatusBadge('Predeterminada', tone: FincasTone.success),
-                          if (!p.visible) const FincasStatusBadge('Oculta en tienda', tone: FincasTone.warning),
+                          Expanded(child: nombre),
+                          const SizedBox(width: 8),
+                          precio
                         ],
                       ),
-                      if (!abierta) ...[
-                        const SizedBox(height: FincasSpacing.xs),
-                        Text('$simboloMoneda ${p.precio.toStringAsFixed(2)}',
-                            style: FincasText.body.copyWith(fontWeight: FontWeight.w700)),
-                        if (detalles.isNotEmpty) Text(detalles.join(' · '), style: FincasText.metadata),
+                    const SizedBox(height: 5),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          [
+                            sinStock ? 'Sin stock' : '${p.stock} en stock',
+                            if (molienda.isNotEmpty) molienda
+                          ].join(' · '),
+                          style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: sinStock
+                                  ? ProductoEstilo.rojo
+                                  : ProductoEstilo.gris),
+                        ),
+                        if (p.predeterminada)
+                          const EtiquetaProducto('Predeterminada', verde: true),
+                        if (!p.visible)
+                          const EtiquetaProducto('Oculta en tienda'),
                       ],
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-          if (abierta && formulario != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(FincasSpacing.l, 0, FincasSpacing.l, FincasSpacing.m),
-              child: formulario,
-            ),
-          const Divider(),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: FincasSpacing.s),
-            child: largeText
-                // Con texto grande el stock y los botones van en dos filas para que nada se corte.
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(padding: const EdgeInsets.fromLTRB(FincasSpacing.s, FincasSpacing.s, 0, 0), child: stock),
-                      Wrap(alignment: WrapAlignment.end, children: acciones),
-                    ],
-                  )
-                : Row(children: [const SizedBox(width: FincasSpacing.s), Expanded(child: stock), ...acciones]),
-          ),
-        ],
-      ),
-      ),
-    );
-  }
-}
-
-/// Tarjeta de una presentación nueva: está en la misma lista que las demás, abierta y con su formulario.
-/// [onCancelar] la quita sin guardar nada.
-class PresentacionNuevaCard extends StatelessWidget {
-  const PresentacionNuevaCard({super.key, required this.formulario});
-  final Widget formulario;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: FincasSpacing.s),
-      child: Material(
-        color: FincasColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(FincasRadii.large), side: const BorderSide(color: FincasColors.accent)),
-        child: Padding(
-          padding: const EdgeInsets.all(FincasSpacing.l),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Semantics(header: true, child: const Text('Nueva presentación', style: FincasText.sectionTitle)),
-              const SizedBox(height: FincasSpacing.m),
-              formulario,
+              ),
+              const SizedBox(width: 4),
+              const Icon(Icons.chevron_right_rounded,
+                  color: ProductoEstilo.gris),
             ],
           ),
         ),
@@ -163,3 +122,16 @@ class PresentacionNuevaCard extends StatelessWidget {
   }
 }
 
+class _SinFoto extends StatelessWidget {
+  const _SinFoto();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 60,
+      height: 60,
+      color: ProductoEstilo.linea,
+      child: const Icon(Icons.image_outlined, color: ProductoEstilo.gris),
+    );
+  }
+}

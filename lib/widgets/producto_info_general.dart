@@ -20,6 +20,7 @@ class ProductoInfoGeneral extends StatefulWidget {
     this.onGuardado,
     this.expandida = true,
     this.onAlternar,
+    this.conEncabezado = true,
     CargarInfo? cargar,
     GuardarInfo? guardar,
   })  : _cargar = cargar,
@@ -36,6 +37,9 @@ class ProductoInfoGeneral extends StatefulWidget {
   /// Sección contraíble: si [onAlternar] es null el encabezado es fijo y siempre está expandida.
   final bool expandida;
   final VoidCallback? onAlternar;
+
+  /// false on the "Editar información" screen: its title is already in the top bar.
+  final bool conEncabezado;
 
   final CargarInfo? _cargar;
   final GuardarInfo? _guardar;
@@ -283,7 +287,7 @@ class _ProductoInfoGeneralState extends State<ProductoInfoGeneral> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          FincasSeccionEncabezado(titulo: 'Información general', expandida: abierta, onAlternar: widget.onAlternar),
+          if (widget.conEncabezado) FincasSeccionEncabezado(titulo: 'Información general', expandida: abierta, onAlternar: widget.onAlternar),
           FincasPlegable(expandida: abierta, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const SizedBox(height: FincasSpacing.s),
           if (_cargando)

@@ -71,18 +71,22 @@ void main() {
   group('new presentation', () {
     testWidgets('starts empty with sensible defaults', (t) async {
       await _pump(t);
-      expect(find.text('Crear presentación'), findsOneWidget);
+      // Empty: the button says what is missing (design 24 Dec 2026) and cannot be used.
+      expect(find.text('Falta contenido y precio'), findsOneWidget);
       expect(t.widget<TextField>(campo('Pedido mínimo')).controller!.text, '1');
       expect(t.widget<TextField>(campo('Contenido')).controller!.text, '');
-      expect(find.text('Stock'), findsNothing);
+      expect(find.text('Se calcula desde los tuestes'), findsOneWidget); // automatic stock is information, not a field
     });
 
-    testWidgets('empty content and price show inline messages and nothing is sent', (t) async {
+    testWidgets('empty content and price: the button says what is missing and nothing is sent', (t) async {
       final h = await _pump(t);
-      await _tap(t, find.text('Crear presentación'));
-      expect(find.text('Ingresa el contenido'), findsOneWidget);
-      expect(find.text('Ingresa el precio'), findsOneWidget);
+      await _tap(t, find.text('Falta contenido y precio'));
+      expect(t.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Falta contenido y precio')).onPressed, isNull);
       expect(h.llamadas, 0);
+      await t.enterText(campo('Contenido'), '250');
+      await t.pump();
+      expect(find.text('Falta contenido o precio'), findsNothing);
+      expect(find.text('Falta contenido y precio'), findsOneWidget); // still no price
     });
 
     testWidgets('sends the data with the currency symbol as prefix and the defaults', (t) async {
@@ -146,25 +150,27 @@ void main() {
       await _pump(t, presentacion: _existente);
       expect(t.widget<TextField>(campo('Contenido')).controller!.text, '250');
       expect(t.widget<TextField>(campo('Precio público')).controller!.text, '25.00');
-      expect(t.widget<TextField>(campo('Precio B2B (opcional)')).controller!.text, '22.50');
-      expect(t.widget<TextField>(campo('Cant. mínima para precio B2B')).controller!.text, '6');
+      expect(find.text(r'$ 22.50 desde 6 unidades'), findsOneWidget); // B2B summary while closed
+      await _tap(t, find.text('Venta por mayor (B2B)'));
+      expect(t.widget<TextField>(campo('Precio B2B')).controller!.text, '22.50');
+      expect(t.widget<TextField>(campo('Cantidad mínima')).controller!.text, '6');
       expect(t.widget<TextField>(campo('Pedido mínimo')).controller!.text, '2');
       expect(find.widgetWithText(FilterChip, 'Molido'), findsOneWidget);
       expect(t.widget<FilterChip>(find.widgetWithText(FilterChip, 'Molido')).selected, true);
       expect(t.widget<FilterChip>(find.widgetWithText(FilterChip, 'Verde')).selected, false);
-      expect(find.text('Guardar cambios'), findsOneWidget);
+      expect(find.text('Guardar cambios'), findsNothing); // the save bar appears only after a change
     });
 
-    testWidgets('Save is disabled until something changes, and again if the change is undone', (t) async {
+    testWidgets('Save appears only when something changes, and goes away if the change is undone', (t) async {
       await _pump(t, presentacion: _existente);
       final guardar = find.widgetWithText(ElevatedButton, 'Guardar cambios');
-      expect(t.widget<ElevatedButton>(guardar).onPressed, isNull);
+      expect(guardar, findsNothing);
       await t.enterText(campo('Precio público'), '30');
       await t.pump();
       expect(t.widget<ElevatedButton>(guardar).onPressed, isNotNull);
       await t.enterText(campo('Precio público'), '25.00');
       await t.pump();
-      expect(t.widget<ElevatedButton>(guardar).onPressed, isNull);
+      expect(guardar, findsNothing);
     });
 
     testWidgets('toggling a switch or a molienda chip counts as a change', (t) async {
@@ -173,14 +179,15 @@ void main() {
       await _tap(t, find.text('Visible en tienda'));
       expect(t.widget<ElevatedButton>(guardar).onPressed, isNotNull);
       await _tap(t, find.text('Visible en tienda'));
-      expect(t.widget<ElevatedButton>(guardar).onPressed, isNull);
+      expect(guardar, findsNothing);
       await _tap(t, find.widgetWithText(FilterChip, 'Verde'));
       expect(t.widget<ElevatedButton>(guardar).onPressed, isNotNull);
     });
 
     testWidgets('clearing the optional B2B price sends null', (t) async {
       final h = await _pump(t, presentacion: _existente);
-      await t.enterText(campo('Precio B2B (opcional)'), '');
+      await _tap(t, find.text('Venta por mayor (B2B)'));
+      await t.enterText(campo('Precio B2B'), '');
       await t.pump();
       await _tap(t, find.widgetWithText(ElevatedButton, 'Guardar cambios'));
       expect(h.datos!.precioB2b, isNull);
@@ -216,8 +223,10 @@ void main() {
   group('stock', () {
     testWidgets('manual stock shows the Stock field and sends its value', (t) async {
       final h = await _pump(t, presentacion: _existente, manual: true);
-      expect(t.widget<TextField>(campo('Stock')).controller!.text, '12');
-      await t.enterText(campo('Stock'), '40');
+      final stock = find.byKey(const ValueKey('stock'));
+      expect(t.widget<TextField>(stock).controller!.text, '12');
+      expect(find.text('Se descuenta al vender'), findsOneWidget);
+      await t.enterText(stock, '40');
       await _tap(t, find.widgetWithText(ElevatedButton, 'Guardar cambios'));
       expect(h.datos!.stock, 40);
     });
@@ -269,6 +278,7 @@ void main() {
       final h = await _pump(t, size: const Size(400, 2000));
       await t.enterText(campo('Contenido'), '15');
       await t.enterText(campo('Precio público'), '40');
+      await _tap(t, find.text('Datos para el envío'));
       await t.enterText(campo('Peso (kg)'), '1,2');
       await t.enterText(campo('Largo'), '20');
       await t.enterText(campo('Alto'), '40');
@@ -282,6 +292,7 @@ void main() {
       final boton = find.widgetWithText(FilledButton, 'Guardar cambios');
       Finder activo() => find.byWidgetPredicate((w) => w is ButtonStyleButton && w.onPressed != null && find.descendant(of: find.byWidget(w), matching: find.text('Guardar cambios')).evaluate().isNotEmpty);
       expect(activo(), findsNothing);
+      await _tap(t, find.text('Datos para el envío'));
       await t.enterText(campo('Peso (kg)'), '0.3');
       await t.pump();
       expect(activo(), findsOneWidget);

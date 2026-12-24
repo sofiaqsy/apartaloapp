@@ -165,11 +165,7 @@ class _ProductoPresentacionesAjustesState extends State<ProductoPresentacionesAj
             style: FincasText.caption,
           ),
         ),
-        if (!tuesta)
-          const Padding(
-            padding: EdgeInsets.only(bottom: FincasSpacing.m),
-            child: Text('Escribe cuántas unidades tienes de cada presentación. Se descuenta al vender.', style: FincasText.caption),
-          ),
+        // Sin tueste el stock se escribe en cada presentación ("Se descuenta al vender" está junto al campo).
         if (!_stockManual && tuesta)
           const Padding(
             padding: EdgeInsets.only(top: FincasSpacing.s, bottom: FincasSpacing.m),
@@ -204,7 +200,7 @@ class _ProductoPresentacionesAjustesState extends State<ProductoPresentacionesAj
               key: ValueKey('moneda-${monedaExiste ? _moneda : null}'),
               initialValue: monedaExiste ? _moneda : null,
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Moneda'),
+              decoration: const InputDecoration(labelText: 'Moneda de los precios'),
               items: [for (final m in _catalogos.monedas) DropdownMenuItem<String>(value: m.codigo, child: Text(m.etiqueta, overflow: TextOverflow.ellipsis))],
               onChanged: _guardando ? null : (v) => _cambiar(() => _moneda = v),
             ),

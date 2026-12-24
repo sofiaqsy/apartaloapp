@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../theme/fincas_tokens.dart';
 import 'fincas_widgets.dart';
+import 'producto_estilo.dart';
 
 /// Datos de una presentación tal como se editan en el formulario.
 class PresentacionDatos {
@@ -33,7 +34,7 @@ class PresentacionDatos {
   });
 }
 
-/// Formulario de una presentación, para crear una nueva o editar una existente (abierto dentro de su tarjeta).
+/// Formulario de una presentación, para crear una nueva o editar una existente (diseño "Producto y presentaciones", 24 Dec 2026).
 /// [onGuardar] devuelve null si se guardó, o el mensaje de error.
 class PresentacionForm extends StatefulWidget {
   const PresentacionForm({
@@ -44,6 +45,10 @@ class PresentacionForm extends StatefulWidget {
     this.simboloMoneda = 'S/',
     this.onCancelar,
     this.mostrarMolienda = true,
+    this.encabezado,
+    this.pie,
+    this.barraFija = false,
+    this.onSucio,
   });
 
   final Presentacion? presentacion;
@@ -53,6 +58,16 @@ class PresentacionForm extends StatefulWidget {
   final String simboloMoneda;
   final Future<String?> Function(PresentacionDatos datos) onGuardar;
   final VoidCallback? onCancelar;
+
+  /// Shown first (the Fotos section) and last (Eliminar presentación) inside the same scroll.
+  final Widget? encabezado;
+  final Widget? pie;
+
+  /// true on the full edit screen: the sections scroll and the save bar stays fixed at the bottom.
+  final bool barraFija;
+
+  /// Tells the screen whether there are unsaved changes (to ask before leaving).
+  final ValueChanged<bool>? onSucio;
 
   @override
   State<PresentacionForm> createState() => _PresentacionFormState();
@@ -80,6 +95,10 @@ class _PresentacionFormState extends State<PresentacionForm> {
   late List<String> _molienda;
 
   bool _guardando = false;
+  bool _verB2b = false;
+  bool _verEnvio = false;
+  bool _sucioAvisado = false;
+  late final String _firmaInicial;
   String? _errorContenido;
   String? _errorPrecio;
   String? _errorGeneral;
@@ -109,6 +128,7 @@ class _PresentacionFormState extends State<PresentacionForm> {
     for (final c in _controles) {
       c.addListener(_alEditar);
     }
+    _firmaInicial = _firma();
   }
 
   @override
@@ -211,134 +231,369 @@ class _PresentacionFormState extends State<PresentacionForm> {
   /// Dos campos lado a lado; con texto grande pasan uno debajo del otro para que no se corten.
   Widget _par(bool apilar, Widget a, Widget b, {int flexA = 1, int flexB = 1}) {
     if (apilar) {
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [a, const SizedBox(height: FincasSpacing.field), b]);
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [a, const SizedBox(height: _entreCampos), b]);
     }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [Expanded(flex: flexA, child: a), const SizedBox(width: FincasSpacing.s), Expanded(flex: flexB, child: b)],
+      children: [Expanded(flex: flexA, child: a), const SizedBox(width: 12), Expanded(flex: flexB, child: b)],
+    );
+  }
+
+  static const double _entreCampos = 16; // fields never touch (design rule, 4 Nov 2026)
+
+  bool get _esMaceta => _unidad == 'maceta';
+  bool get _falta => (_decimal(_contenido) ?? 0) <= 0 || (_decimal(_precio) ?? 0) <= 0;
+
+  String get _textoBoton {
+    final que = _esMaceta ? 'número' : 'contenido';
+    if (_falta) return !_esEdicion ? 'Falta $que y precio' : 'Falta $que o precio';
+    return _esEdicion ? 'Guardar cambios' : 'Crear presentación';
+  }
+
+  /// Everything on the form as one text, to tell if anything was typed or changed since it opened.
+  String _firma() => [
+        for (final c in _controles) c.text.trim(),
+        _unidad,
+        _predeterminada,
+        _visible,
+        _molienda.join(','),
+      ].join('|');
+
+  void _avisarSucio() {
+    final sucio = _firma() != _firmaInicial;
+    if (sucio == _sucioAvisado) return;
+    _sucioAvisado = sucio;
+    WidgetsBinding.instance.addPostFrameCallback((_) => widget.onSucio?.call(sucio));
+  }
+
+  String _s(double v) => '${widget.simboloMoneda} ${v.toStringAsFixed(2)}';
+
+  String get _resumenB2b {
+    final p = _positivo(_precioB2b);
+    if (p == null) return 'Opcional · Sin precio B2B';
+    final n = _entero(_cantidadB2b) ?? 0;
+    return n > 0 ? '${_s(p)} desde $n ${n == 1 ? 'unidad' : 'unidades'}' : _s(p);
+  }
+
+  String get _resumenEnvio {
+    final peso = _positivo(_peso);
+    final caja = [_largo, _ancho, _alto].every((c) => _positivo(c) != null) ? '${_largo.text.trim()} × ${_ancho.text.trim()} × ${_alto.text.trim()} cm' : '';
+    if (peso == null && caja.isEmpty) return 'Opcional · Sin peso ni medidas';
+    return [if (peso != null) '${_peso.text.trim()} kg', if (caja.isNotEmpty) caja].join(' · ');
+  }
+
+  Widget _plegable(String titulo, String resumen, bool abierta, VoidCallback alternar, Widget contenido) {
+    return SeccionProducto(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: true,
+            expanded: abierta,
+            child: InkWell(
+              onTap: alternar,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 62),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(titulo, style: ProductoEstilo.titulo),
+                          const SizedBox(height: 3),
+                          Text(resumen, style: ProductoEstilo.secundario),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    AnimatedRotation(
+                      turns: abierta ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: const Icon(Icons.keyboard_arrow_down_rounded, color: ProductoEstilo.gris),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (abierta) Padding(padding: const EdgeInsets.fromLTRB(0, 8, 0, 14), child: contenido),
+        ],
+      ),
+    );
+  }
+
+  Widget _filaStock() {
+    if (!widget.stockManual) {
+      // El stock lo calcula el sistema desde los tuestes: es información, no un campo.
+      return Row(
+        children: [
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Stock', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: ProductoEstilo.tinta)),
+                SizedBox(height: 3),
+                Text('Se calcula desde los tuestes', style: ProductoEstilo.secundario),
+              ],
+            ),
+          ),
+          Text('${widget.presentacion?.stock ?? 0}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: ProductoEstilo.tinta)),
+        ],
+      );
+    }
+    void sumar(int d) {
+      final n = (_entero(_stock) ?? 0) + d;
+      _stock.text = '${n < 0 ? 0 : n}';
+    }
+
+    return Row(
+      children: [
+        const Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Stock', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: ProductoEstilo.tinta)),
+              SizedBox(height: 3),
+              Text('Se descuenta al vender', style: ProductoEstilo.secundario),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        Container(
+          decoration: BoxDecoration(border: Border.all(color: ProductoEstilo.campo), borderRadius: BorderRadius.circular(12)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(icon: const Icon(Icons.remove_rounded), tooltip: 'Restar uno al stock', onPressed: _guardando ? null : () => sumar(-1)),
+              SizedBox(
+                width: 60,
+                child: TextField(
+                  key: const ValueKey('stock'),
+                  controller: _stock,
+                  enabled: !_guardando,
+                  textAlign: TextAlign.center,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: ProductoEstilo.tinta),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    contentPadding: EdgeInsets.symmetric(vertical: 10),
+                    semanticCounterText: 'Stock',
+                  ),
+                ),
+              ),
+              IconButton(icon: const Icon(Icons.add_rounded), tooltip: 'Sumar uno al stock', onPressed: _guardando ? null : () => sumar(1)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _barra() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Los mensajes van justo encima del botón Guardar (regla de diseño).
+        if (_errorGeneral != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(_errorGeneral!, style: const TextStyle(color: FincasColors.error, fontSize: 14, height: 1.4)),
+          ),
+        BotonProducto(texto: _textoBoton, cargando: _guardando, onPressed: _falta ? null : _guardar),
+        if (widget.onCancelar != null) FincasTextButton(label: 'Cancelar', onPressed: _guardando ? null : widget.onCancelar),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    _avisarSucio();
     final prefijo = '${widget.simboloMoneda} ';
     final apilar = MediaQuery.textScalerOf(context).scale(16) / 16 > 1.3;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _par(
-          apilar,
-          _unidad == 'maceta'
-              ? _campo('N.º de maceta', _contenido, hint: 'Ej: 15', error: _errorContenido, decimal: true)
-              : _campo('Contenido', _contenido, hint: 'Ej: 250', error: _errorContenido, decimal: true),
-          DropdownButtonFormField<String>(
-            key: ValueKey('unidad-$_unidad'),
-            initialValue: _unidad,
-            isExpanded: true, // "unidad" o "viaje" en un teléfono angosto con letra grande: se corta, no se desborda
-            decoration: const InputDecoration(labelText: 'Unidad'),
-            items: [
-              for (final u in [..._unidades, if (!widget.mostrarMolienda || _unidad == 'maceta') 'maceta', if (!_unidades.contains(_unidad) && _unidad != 'maceta') _unidad])
-                DropdownMenuItem(value: u, child: Text(u, overflow: TextOverflow.ellipsis)),
-            ],
-            onChanged: _guardando ? null : (v) => setState(() => _unidad = v ?? _unidad),
-          ),
-          flexA: 3,
-          flexB: 2,
-        ),
-        const SizedBox(height: FincasSpacing.field),
-        _par(
-          apilar,
-          _campo('Precio público', _precio, prefijo: prefijo, hint: '0.00', error: _errorPrecio, decimal: true),
-          _campo('Precio B2B (opcional)', _precioB2b, prefijo: prefijo, hint: 'Opcional', decimal: true),
-        ),
-        const SizedBox(height: FincasSpacing.field),
-        _par(
-          apilar,
-          _campo('Cant. mínima para precio B2B', _cantidadB2b, hint: 'Ej: 6 (opcional)'),
-          _campo('Pedido mínimo', _pedidoMinimo, hint: '1'),
-        ),
-        if (widget.stockManual) ...[
-          const SizedBox(height: FincasSpacing.field),
-          _campo('Stock', _stock, hint: '0'),
-        ],
-        if (widget.mostrarMolienda) ...[
-        const SizedBox(height: FincasSpacing.l),
-        const Text('Molienda disponible', style: FincasText.label),
-        const Text('Marca todas las que ofreces', style: FincasText.caption),
-        const SizedBox(height: FincasSpacing.s),
-        Wrap(
-          spacing: FincasSpacing.s,
-          runSpacing: FincasSpacing.xs,
+    final esPred = widget.presentacion?.predeterminada ?? false;
+
+    final secciones = <Widget>[
+      if (widget.encabezado != null) widget.encabezado!,
+      SeccionProducto(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final e in _moliendas.entries)
-              FilterChip(
-                label: Text(e.value),
-                selected: _molienda.contains(e.key),
-                onSelected: _guardando
-                    ? null
-                    : (v) => setState(() {
-                          if (v) {
-                            _molienda.add(e.key);
-                          } else {
-                            _molienda.remove(e.key);
-                          }
-                        }),
+            const Text('Precio y stock', style: ProductoEstilo.titulo),
+            const SizedBox(height: 14),
+            _par(
+              apilar,
+              _esMaceta
+                  ? _campo('N.º de maceta', _contenido, hint: 'Ej: 15', error: _errorContenido, decimal: true)
+                  : _campo('Contenido', _contenido, hint: 'Ej: 250', error: _errorContenido, decimal: true),
+              DropdownButtonFormField<String>(
+                key: ValueKey('unidad-$_unidad'),
+                initialValue: _unidad,
+                isExpanded: true, // "unidad" o "viaje" en un teléfono angosto con letra grande: se corta, no se desborda
+                decoration: const InputDecoration(labelText: 'Unidad'),
+                items: [
+                  for (final u in [..._unidades, if (!widget.mostrarMolienda || _unidad == 'maceta') 'maceta', if (!_unidades.contains(_unidad) && _unidad != 'maceta') _unidad])
+                    DropdownMenuItem(value: u, child: Text(u, overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: _guardando ? null : (v) => setState(() => _unidad = v ?? _unidad),
+              ),
+            ),
+            const SizedBox(height: _entreCampos),
+            _par(
+              apilar,
+              _campo('Precio público', _precio, prefijo: prefijo, hint: '0.00', error: _errorPrecio, decimal: true),
+              _campo('Pedido mínimo', _pedidoMinimo, hint: '1'),
+            ),
+            const SizedBox(height: _entreCampos),
+            _filaStock(),
+          ],
+        ),
+      ),
+      if (widget.mostrarMolienda)
+        SeccionProducto(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Molienda disponible', style: ProductoEstilo.titulo),
+              const SizedBox(height: 3),
+              const Text('Marca todas las que ofreces', style: ProductoEstilo.secundario),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: FincasSpacing.s,
+                runSpacing: FincasSpacing.xs,
+                children: [
+                  for (final e in _moliendas.entries)
+                    FilterChip(
+                      label: Text(e.value),
+                      selected: _molienda.contains(e.key),
+                      onSelected: _guardando
+                          ? null
+                          : (v) => setState(() {
+                                if (v) {
+                                  _molienda.add(e.key);
+                                } else {
+                                  _molienda.remove(e.key);
+                                }
+                              }),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      _plegable(
+        'Venta por mayor (B2B)',
+        _resumenB2b,
+        _verB2b,
+        () => setState(() => _verB2b = !_verB2b),
+        _par(
+          apilar,
+          _campo('Precio B2B', _precioB2b, prefijo: prefijo, hint: 'Opcional', decimal: true),
+          _campo('Cantidad mínima', _cantidadB2b, hint: 'Ej: 6'),
+        ),
+      ),
+      _plegable(
+        'Datos para el envío',
+        _resumenEnvio,
+        _verEnvio,
+        () => setState(() => _verEnvio = !_verEnvio),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('De una unidad lista para enviar. Sirve para calcular el paquete y el precio del envío.', style: ProductoEstilo.secundario),
+            const SizedBox(height: 14),
+            _campo('Peso (kg)', _peso, hint: 'Ej: 1.2', decimal: true),
+            const SizedBox(height: _entreCampos),
+            const Text('Caja en centímetros', style: ProductoEstilo.secundario),
+            const SizedBox(height: 10),
+            if (apilar) ...[
+              _campo('Largo', _largo, hint: 'Ej: 20', decimal: true),
+              const SizedBox(height: _entreCampos),
+              _campo('Ancho', _ancho, hint: 'Ej: 20', decimal: true),
+              const SizedBox(height: _entreCampos),
+              _campo('Alto', _alto, hint: 'Ej: 40', decimal: true),
+            ] else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _campo('Largo', _largo, hint: '20', decimal: true)),
+                  const SizedBox(width: 12),
+                  Expanded(child: _campo('Ancho', _ancho, hint: '20', decimal: true)),
+                  const SizedBox(width: 12),
+                  Expanded(child: _campo('Alto', _alto, hint: '40', decimal: true)),
+                ],
               ),
           ],
         ),
+      ),
+      SeccionProducto(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Tienda', style: ProductoEstilo.titulo),
+            const SizedBox(height: 8),
+            InterruptorProducto(
+              titulo: 'Visible en tienda',
+              texto: _visible ? 'Tus clientes la pueden ver' : 'Tus clientes no la ven',
+              valor: _visible,
+              onCambiar: _guardando ? null : (v) => setState(() => _visible = v),
+            ),
+            const Divider(height: 17, color: ProductoEstilo.linea),
+            InterruptorProducto(
+              titulo: 'Predeterminada',
+              // La predeterminada no se apaga aquí: se marca otra (diseño 24 Dec 2026).
+              texto: esPred ? 'Es el precio base. Para cambiarla, marca otra presentación.' : 'Usar su precio como base del producto',
+              valor: _predeterminada,
+              onCambiar: (_guardando || esPred) ? null : (v) => setState(() => _predeterminada = v),
+            ),
+          ],
+        ),
+      ),
+      if (widget.pie != null) widget.pie!,
+    ];
+
+    final hayBarra = _hayCambios;
+
+    if (!widget.barraFija) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final s in secciones) Padding(padding: const EdgeInsets.only(bottom: 12), child: s),
+          if (hayBarra) _barra(),
         ],
-        const SizedBox(height: FincasSpacing.l),
-        const Text('Para el envío (opcional)', style: FincasText.label),
-        const Text('Una unidad lista para enviar. Sirve para calcular el paquete y el precio del envío.', style: FincasText.caption),
-        const SizedBox(height: FincasSpacing.s),
-        _campo('Peso (kg)', _peso, hint: 'Ej: 1.2', decimal: true),
-        const SizedBox(height: FincasSpacing.m),
-        const Text('Caja (cm)', style: FincasText.caption),
-        const SizedBox(height: FincasSpacing.s),
-        if (apilar) ...[
-          _campo('Largo', _largo, hint: 'Ej: 20', decimal: true),
-          const SizedBox(height: FincasSpacing.field),
-          _campo('Ancho', _ancho, hint: 'Ej: 20', decimal: true),
-          const SizedBox(height: FincasSpacing.field),
-          _campo('Alto', _alto, hint: 'Ej: 40', decimal: true),
-        ] else
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _campo('Largo', _largo, hint: '20', decimal: true)),
-              const SizedBox(width: FincasSpacing.s),
-              Expanded(child: _campo('Ancho', _ancho, hint: '20', decimal: true)),
-              const SizedBox(width: FincasSpacing.s),
-              Expanded(child: _campo('Alto', _alto, hint: '40', decimal: true)),
-            ],
+      );
+    }
+
+    final abajo = MediaQuery.paddingOf(context).bottom;
+    return Column(
+      children: [
+        Expanded(
+          child: GestureDetector(
+            onTap: () => FocusScope.of(context).unfocus(),
+            behavior: HitTestBehavior.translucent,
+            child: ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+              children: [
+                for (final s in secciones) Padding(padding: const EdgeInsets.only(bottom: 12), child: s),
+              ],
+            ),
           ),
-        const SizedBox(height: FincasSpacing.s),
-        SwitchListTile(
-          value: _predeterminada,
-          onChanged: _guardando ? null : (v) => setState(() => _predeterminada = v),
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Predeterminada', style: FincasText.label),
-          subtitle: const Text('Se usa como precio base del producto', style: FincasText.caption),
         ),
-        SwitchListTile(
-          value: _visible,
-          onChanged: _guardando ? null : (v) => setState(() => _visible = v),
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Visible en tienda', style: FincasText.label),
-          subtitle: const Text('Si la apagas, esta presentación no aparece en la tienda', style: FincasText.caption),
-        ),
-        if (_errorGeneral != null)
-          Padding(
-            padding: const EdgeInsets.only(top: FincasSpacing.s),
-            child: Text(_errorGeneral!, style: const TextStyle(color: FincasColors.error, fontSize: 14, height: 1.4)),
+        if (hayBarra)
+          Container(
+            decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: ProductoEstilo.borde))),
+            padding: EdgeInsets.fromLTRB(12, 8, 12, abajo > 20 ? abajo : 20),
+            child: _barra(),
           ),
-        const SizedBox(height: FincasSpacing.m),
-        FincasPrimaryButton(
-          label: _esEdicion ? 'Guardar cambios' : 'Crear presentación',
-          loading: _guardando,
-          onPressed: (_esEdicion && !_hayCambios) ? null : _guardar,
-        ),
-        if (widget.onCancelar != null) FincasTextButton(label: 'Cancelar', onPressed: _guardando ? null : widget.onCancelar),
       ],
     );
   }

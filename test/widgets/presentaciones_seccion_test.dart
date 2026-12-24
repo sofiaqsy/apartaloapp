@@ -84,10 +84,10 @@ Presentacion _pres({double? b2b, int minimo = 1, bool pred = false, bool visible
       imageUrl: imagen,
     );
 
-Widget _tile(Presentacion p, {VoidCallback? editar, VoidCallback? eliminar, String simbolo = 'S/', bool manual = false, double scale = 1.0, bool abierta = false, Widget? form}) => MaterialApp(
+Widget _fila(Presentacion p, {VoidCallback? abrir, String simbolo = 'S/', double scale = 1.0, bool molienda = true}) => MaterialApp(
       theme: FincasTheme.light(),
       builder: (context, c) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: c!),
-      home: Scaffold(body: SingleChildScrollView(child: PresentacionTile(presentacion: p, onAlternar: editar ?? () {}, onEliminar: eliminar ?? () {}, simboloMoneda: simbolo, stockManual: manual, abierta: abierta, formulario: form))),
+      home: Scaffold(body: SingleChildScrollView(child: PresentacionFila(presentacion: p, onAbrir: abrir ?? () {}, simboloMoneda: simbolo, mostrarMolienda: molienda))),
     );
 
 void main() {
@@ -98,7 +98,7 @@ void main() {
       expect(find.textContaining('ingresa el stock de cada presentación a mano'), findsOneWidget);
       expect(find.text('Lote verde a vender (presentación verde)'), findsOneWidget);
       expect(find.textContaining('descontarán 1:1 de este lote'), findsOneWidget);
-      expect(find.text('Moneda'), findsOneWidget);
+      expect(find.text('Moneda de los precios'), findsOneWidget);
       expect(find.text('S/. — Sol peruano (PEN)'), findsOneWidget);
     });
 
@@ -208,154 +208,49 @@ void main() {
     });
   });
 
-  group('new presentation card (inline, same list as the others)', () {
-    Widget lista({required PresentacionDatos? Function() capturar, VoidCallback? cancelar, double scale = 1.0}) => MaterialApp(
-          theme: FincasTheme.light(),
-          builder: (context, c) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: c!),
-          home: Scaffold(
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(children: [
-                PresentacionTile(presentacion: _pres(), onAlternar: () {}, onEliminar: () {}),
-                PresentacionNuevaCard(
-                  formulario: PresentacionForm(
-                    onCancelar: cancelar ?? () {},
-                    onGuardar: (d) async {
-                      _guardado = d;
-                      return null;
-                    },
-                  ),
-                ),
-              ]),
-            ),
-          ),
-        );
-
-    testWidgets('sits in the same column as the existing presentations, with its form already open', (t) async {
-      await t.pumpWidget(lista(capturar: () => null));
-      expect(find.text('Nueva presentación'), findsOneWidget);
-      expect(find.text('Crear presentación'), findsOneWidget);
-      final existente = t.getRect(find.byType(PresentacionTile));
-      final nueva = t.getRect(find.byType(PresentacionNuevaCard));
-      expect(nueva.left, existente.left); // same level: same left edge...
-      expect(nueva.width, existente.width); // ...and same width
-      expect(nueva.top, greaterThan(existente.bottom - 1)); // right below the others
-    });
-
-    testWidgets('Cancelar removes it without saving, and creating sends the data', (t) async {
-      var cancelado = 0;
-      _guardado = null;
-      await t.pumpWidget(lista(capturar: () => _guardado, cancelar: () => cancelado++));
-      await t.ensureVisible(find.text('Cancelar'));
-      await t.tap(find.text('Cancelar'));
-      expect(cancelado, 1);
-      expect(_guardado, isNull);
-
-      // The form is longer since 24 Dec 2026 (Para el envío): scroll to each field first.
-      final contenido = find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Contenido');
-      final precio = find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Precio público');
-      await t.ensureVisible(contenido);
-      await t.enterText(contenido, '500');
-      await t.ensureVisible(precio);
-      await t.enterText(precio, '45');
-      await t.pump();
-      await t.ensureVisible(find.text('Crear presentación'));
-      await t.tap(find.text('Crear presentación'));
-      await t.pumpAndSettle();
-      expect((_guardado!.contenido, _guardado!.precio), (500.0, 45.0));
-    });
-
-    testWidgets('fits 320pt at 2x text', (t) async {
-      t.view.physicalSize = const Size(320 * 3, 640 * 3);
-      t.view.devicePixelRatio = 3;
-      addTearDown(t.view.reset);
-      await t.pumpWidget(lista(capturar: () => null, scale: 2.0));
-      expect(t.takeException(), isNull);
-    });
-  });
-
-  group('first presentation opens by itself', () {
-    test('the first one of the list is the one that opens', () {
-      final lista = [_pres(), Presentacion(id: 'pr2', contenido: 1, unidad: 'kg', precio: 80, stock: 0, pedidoMinimo: 1, orden: 1, predeterminada: false, molienda: const [])];
-      expect(primeraPresentacionAbierta(lista), 'pr1');
-    });
-    test('nothing opens when there are no presentations', () {
-      expect(primeraPresentacionAbierta(const []), isNull);
-    });
-  });
-
-  group('PresentacionTile', () {
-    testWidgets('shows label, price, details and stock', (t) async {
-      await t.pumpWidget(_tile(_pres(b2b: 22.5, minimo: 3, molienda: ['ground', 'whole'])));
+  group('PresentacionFila (design 24 Dec 2026)', () {
+    testWidgets('shows label, price, stock and the molienda', (t) async {
+      await t.pumpWidget(_fila(_pres(b2b: 22.5, minimo: 3, molienda: ['ground', 'whole'])));
       expect(find.text('250g'), findsOneWidget);
       expect(find.text('S/ 25.00'), findsOneWidget);
-      expect(find.text('B2B S/ 22.50 · Pedido mínimo 3 · Molido, Grano'), findsOneWidget);
-      expect(find.text('Stock: 12'), findsOneWidget);
+      expect(find.text('12 en stock · Molido, Grano'), findsOneWidget);
     });
 
     testWidgets('uses the product currency symbol', (t) async {
-      await t.pumpWidget(_tile(_pres(b2b: 20), simbolo: r'$'));
+      await t.pumpWidget(_fila(_pres(), simbolo: r'$'));
       expect(find.text(r'$ 25.00'), findsOneWidget);
-      expect(find.textContaining(r'B2B $ 20.00'), findsOneWidget);
     });
 
-    testWidgets('default and hidden-in-store are text badges', (t) async {
-      await t.pumpWidget(_tile(_pres(pred: true, visible: false)));
+    testWidgets('no stock says Sin stock', (t) async {
+      await t.pumpWidget(_fila(_pres(stock: 0)));
+      expect(find.text('Sin stock'), findsOneWidget);
+    });
+
+    testWidgets('default and hidden-in-store are text labels', (t) async {
+      await t.pumpWidget(_fila(_pres(pred: true, visible: false)));
       expect(find.text('Predeterminada'), findsOneWidget);
       expect(find.text('Oculta en tienda'), findsOneWidget);
     });
 
-    testWidgets('a normal visible presentation has no badges', (t) async {
-      await t.pumpWidget(_tile(_pres()));
+    testWidgets('a normal visible presentation has no labels', (t) async {
+      await t.pumpWidget(_fila(_pres()));
       expect(find.text('Predeterminada'), findsNothing);
       expect(find.text('Oculta en tienda'), findsNothing);
     });
 
-    testWidgets('minimum order of 1 is not repeated, and manual stock is labelled', (t) async {
-      await t.pumpWidget(_tile(_pres(minimo: 1), manual: true));
-      expect(find.textContaining('Pedido mínimo'), findsNothing);
-      expect(find.text('Stock manual: 12'), findsOneWidget);
+    testWidgets('the whole row opens the presentation', (t) async {
+      var abrir = 0;
+      await t.pumpWidget(_fila(_pres(), abrir: () => abrir++));
+      await t.tap(find.text('250g'));
+      await t.tap(find.byIcon(Icons.chevron_right_rounded));
+      expect(abrir, 2);
     });
 
-    testWidgets('Editar and Eliminar call their actions', (t) async {
-      var editar = 0, eliminar = 0;
-      await t.pumpWidget(_tile(_pres(), editar: () => editar++, eliminar: () => eliminar++));
-      await t.tap(find.text('Editar'));
-      await t.tap(find.text('Eliminar'));
-      expect((editar, eliminar), (1, 1));
-    });
-
-    testWidgets('open: the form replaces the summary, the footer offers Cerrar and Eliminar', (t) async {
-      var alternar = 0;
-      await t.pumpWidget(_tile(_pres(b2b: 22.5), abierta: true, form: const Text('FORMULARIO'), editar: () => alternar++));
-      expect(find.text('FORMULARIO'), findsOneWidget);
-      expect(find.text('S/ 25.00'), findsNothing); // the summary is not repeated above the form
-      expect(find.text('Editar'), findsNothing);
-      expect(find.text('Cerrar'), findsOneWidget);
-      expect(find.text('Eliminar'), findsOneWidget);
-      expect(find.text('Editando'), findsOneWidget);
-      await t.tap(find.text('Cerrar'));
-      expect(alternar, 1);
-    });
-
-    testWidgets('open with the REAL form (switches inside) raises no framework error', (t) async {
-      await t.pumpWidget(_tile(_pres(), abierta: true, form: PresentacionForm(presentacion: _pres(), onGuardar: (d) async => null)));
-      expect(t.takeException(), isNull);
-      expect(find.text('Predeterminada'), findsWidgets);
-      expect(find.byType(Switch), findsNWidgets(2));
-    });
-
-    testWidgets('closed: no form is built even if one is provided', (t) async {
-      await t.pumpWidget(_tile(_pres(), form: const Text('FORMULARIO')));
-      expect(find.text('FORMULARIO'), findsNothing);
-      expect(find.text('Cerrar'), findsNothing);
-    });
-
-    testWidgets('fits 320pt at 2x text with every badge and detail', (t) async {
+    testWidgets('fits 320pt at 2x text with every label', (t) async {
       t.view.physicalSize = const Size(320 * 3, 640 * 3);
       t.view.devicePixelRatio = 3;
       addTearDown(t.view.reset);
-      await t.pumpWidget(_tile(_pres(b2b: 22.5, minimo: 12, pred: true, visible: false, molienda: ['ground', 'whole', 'green']), scale: 2.0));
+      await t.pumpWidget(_fila(_pres(b2b: 22.5, minimo: 12, pred: true, visible: false, molienda: ['ground', 'whole', 'green']), scale: 2.0));
       expect(t.takeException(), isNull);
     });
   });
@@ -363,7 +258,6 @@ void main() {
   testWidgets('un negocio que no tuesta (plantas) no ve palabras de café ni el lote verde (24 Dec 2026)', (t) async {
     const plantas = CatalogosProducto(tuestaCafe: false, monedas: [OpcionMoneda(codigo: 'PEN', nombre: 'Sol peruano', simbolo: 'S/.')]);
     await _pump(t, info: _info(manual: true), carga: ApiResponse.success(ProductoInfoData(producto: _info(manual: true), catalogos: plantas)));
-    expect(find.text('Escribe cuántas unidades tienes de cada presentación. Se descuenta al vender.'), findsOneWidget);
     expect(find.textContaining('café'), findsNothing);
     expect(find.textContaining('Lote verde'), findsNothing);
     expect(find.text('Stock automático'), findsNothing);
@@ -376,8 +270,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Molienda disponible'), findsNothing);
     expect(find.text('Stock'), findsOneWidget);
-    await t.pumpWidget(MaterialApp(theme: FincasTheme.light(), home: Scaffold(body: PresentacionTile(
-        presentacion: _pres(molienda: ['green']), mostrarMolienda: false, onAlternar: () {}, onEliminar: () {}))));
+    await t.pumpWidget(_fila(_pres(molienda: ['green']), molienda: false));
     expect(find.textContaining('Verde'), findsNothing);
   });
 

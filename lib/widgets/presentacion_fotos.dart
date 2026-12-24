@@ -4,12 +4,13 @@ import 'package:image_picker/image_picker.dart';
 import '../services/api_service.dart';
 import '../theme/fincas_tokens.dart';
 import 'fincas_widgets.dart';
+import 'producto_estilo.dart';
 
 typedef ElegirFoto = Future<File?> Function(ImageSource origen);
 typedef SubirFoto = Future<String?> Function(File archivo);
 typedef QuitarFoto = Future<String?> Function(FotoPresentacion foto);
 
-/// Fotos de una presentación (hasta [ApiService.maxFotosPresentacion]): miniaturas con "Quitar" y un botón para
+/// Fotos de una presentación (hasta [ApiService.maxFotosPresentacion]): miniaturas con una X para quitar y un recuadro para
 /// agregar desde la cámara o la galería. Muestra un indicador mientras se sube y avisa si algo falla.
 class PresentacionFotos extends StatefulWidget {
   const PresentacionFotos({
@@ -120,25 +121,78 @@ class _PresentacionFotosState extends State<PresentacionFotos> {
   Widget _miniatura(FotoPresentacion f) {
     final quitando = _quitandoId == f.id;
     return SizedBox(
-      width: 96,
-      child: Column(
+      width: 100,
+      height: 100,
+      child: Stack(
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(FincasRadii.medium),
+            borderRadius: BorderRadius.circular(12),
             child: Stack(
               alignment: Alignment.center,
               children: [
-                Image.network(f.url, width: 96, height: 96, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 96, height: 96, color: FincasColors.sand)),
-                if (quitando) Container(width: 96, height: 96, color: FincasColors.background.withValues(alpha: 0.8), alignment: Alignment.center, child: const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5))),
+                Image.network(f.url, width: 100, height: 100, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 100, height: 100, color: FincasColors.sand)),
+                if (quitando) Container(width: 100, height: 100, color: FincasColors.background.withValues(alpha: 0.8), alignment: Alignment.center, child: const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5))),
               ],
             ),
           ),
-          TextButton(
-            onPressed: _ocupado ? null : () => _quitar(f),
-            style: TextButton.styleFrom(foregroundColor: FincasColors.error, minimumSize: const Size(0, 44)),
-            child: const Text('Quitar'),
+          Positioned(
+            right: 0,
+            top: 0,
+            child: Tooltip(
+              message: 'Quitar foto',
+              child: InkResponse(
+                onTap: _ocupado ? null : () => _quitar(f),
+                radius: 24,
+                child: Semantics(
+                  button: true,
+                  label: 'Quitar foto',
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Align(
+                      alignment: Alignment.topRight,
+                      child: Container(
+                        margin: const EdgeInsets.all(5),
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(color: ProductoEstilo.cabecera.withValues(alpha: 0.85), shape: BoxShape.circle),
+                        child: const Icon(Icons.close_rounded, size: 16, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _botonAgregar() {
+    return Semantics(
+      button: true,
+      label: 'Agregar foto',
+      child: InkWell(
+        onTap: _ocupado ? null : _agregar,
+        borderRadius: BorderRadius.circular(12),
+        child: CustomPaint(
+          painter: const BordePunteado(radio: 12),
+          child: SizedBox(
+            width: 100,
+            height: 100,
+            child: _subiendo
+                ? const Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5)))
+                : const Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.add_a_photo_outlined, color: ProductoEstilo.tinta),
+                      SizedBox(height: 6),
+                      Text('Agregar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: ProductoEstilo.tinta)),
+                    ],
+                  ),
+          ),
+        ),
       ),
     );
   }
@@ -148,35 +202,29 @@ class _PresentacionFotosState extends State<PresentacionFotos> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Fotos', style: FincasText.label),
-        Text('Hasta ${widget.max} fotos de esta presentación', style: FincasText.caption),
-        const SizedBox(height: FincasSpacing.s),
-        if (widget.fotos.isNotEmpty)
-          Wrap(
-            spacing: FincasSpacing.s,
-            runSpacing: FincasSpacing.xs,
-            children: [
-              for (final f in widget.fotos) _miniatura(f),
-            ],
-          ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            const Expanded(child: Text('Fotos', style: ProductoEstilo.titulo)),
+            Text('${widget.fotos.length} de ${widget.max}', style: ProductoEstilo.secundario),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final f in widget.fotos) _miniatura(f),
+            if (!_llena) _botonAgregar(),
+          ],
+        ),
         if (_subiendo)
           Padding(
             padding: const EdgeInsets.only(top: FincasSpacing.s),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: FincasSpacing.l, vertical: FincasSpacing.m),
-              decoration: BoxDecoration(color: FincasColors.sand, borderRadius: BorderRadius.circular(FincasRadii.medium)),
-              child: Row(
-                children: [
-                  const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
-                  const SizedBox(width: FincasSpacing.m),
-                  Expanded(
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(_abriendo ? 'Abriendo cámara...' : 'Subiendo foto...', style: FincasText.bodySecondary.copyWith(color: FincasColors.textPrimary)),
-                    ),
-                  ),
-                ],
-              ),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(_abriendo ? 'Abriendo cámara...' : 'Subiendo foto...', style: ProductoEstilo.secundario),
             ),
           ),
         if (_error != null)
@@ -184,11 +232,6 @@ class _PresentacionFotosState extends State<PresentacionFotos> {
             padding: const EdgeInsets.only(top: FincasSpacing.s),
             child: Text(_error!, style: const TextStyle(color: FincasColors.error, fontSize: 14, height: 1.4)),
           ),
-        const SizedBox(height: FincasSpacing.s),
-        if (_llena)
-          const Text('Llegaste al máximo de fotos. Quita una para agregar otra.', style: FincasText.caption)
-        else
-          FincasSecondaryButton(label: 'Agregar foto', onPressed: _ocupado ? null : _agregar, loading: _subiendo),
       ],
     );
   }

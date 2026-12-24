@@ -1,9 +1,11 @@
 import '../widgets/fincas_widgets.dart';
 import '../theme/fincas_tokens.dart';
 import '../widgets/presentacion_form.dart';
-import '../widgets/presentacion_fotos.dart';
 import '../widgets/presentacion_tile.dart';
-import '../widgets/producto_info_general.dart';
+import '../widgets/producto_estilo.dart';
+import 'editar_info_producto_screen.dart';
+import 'editar_presentacion_screen.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import '../widgets/producto_presentaciones_ajustes.dart';
 import '../models/producto_info.dart';
 import 'dart:async';
@@ -33,18 +35,11 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
   String? _imagenUrlExistente;
   File? _nuevaFoto;
   bool _isLoading = false;
-  bool _hasChanges = false;
-  bool _infoDirty = false; // cambios sin guardar en "Información general"
+  bool _guardandoFoto = false; // la foto del producto se está subiendo
   bool _ajustesDirty = false; // cambios sin guardar en los ajustes de presentaciones
   bool _stockManual = false; // el stock de cada presentación se escribe a mano
   bool _tuesta = true; // false: a business that does not roast (24 Dec 2026), no Lotes, Tuestes, kg or Molienda
   String _simboloMoneda = 'S/'; // símbolo de la moneda del producto
-  String? _presentacionAbiertaId; // la presentación cuyo formulario está abierto
-  bool _primeraPresentacionAbierta = false; // la primera se abre sola una vez, al cargar
-  bool _nuevaPresentacionAbierta = false; // la tarjeta de presentación nueva está en la lista
-  final GlobalKey _nuevaPresentacionKey = GlobalKey();
-  bool _infoExpandida = true; // sección "Información general" expandida
-  bool _presentacionesExpandida = true; // sección "Presentaciones" expandida
   // Presentaciones
   List<Presentacion> _presentaciones = [];
   bool _loadingPresentaciones = false;
@@ -90,11 +85,6 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
       _greenLotCode      = result.isSuccess ? result.data?.greenLotCode               : null;
       _isGreenCoffee     = result.isSuccess ? (result.data?.isGreenCoffee  ?? false) : false;
       _loadingPresentaciones = false;
-      // La primera presentación aparece con su formulario abierto (solo la primera vez que se cargan).
-      if (!_primeraPresentacionAbierta && _presentaciones.isNotEmpty) {
-        _presentacionAbiertaId = primeraPresentacionAbierta(_presentaciones);
-        _primeraPresentacionAbierta = true;
-      }
     });
   }
 
@@ -104,28 +94,16 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
     _nombreController = TextEditingController(text: p['nombre'] ?? '');
     _descripcionController = TextEditingController(text: p['descripcion'] ?? '');
     _imagenUrlExistente = p['imagenUrl'];
-    _nombreController.addListener(_onChanged);
-    _descripcionController.addListener(_onChanged);
   }
 
   /// "Información general" ya guardó: se actualizan el título y los datos del producto de la lista
   /// sin contar el cambio como pendiente.
   void _infoGuardada(ProductoInfo info) {
-    _nombreController.removeListener(_onChanged);
-    _descripcionController.removeListener(_onChanged);
     _nombreController.text = info.nombre;
     _descripcionController.text = info.descripcionBreve;
-    _nombreController.addListener(_onChanged);
-    _descripcionController.addListener(_onChanged);
     widget.producto['nombre'] = info.nombre;
     widget.producto['descripcion'] = info.descripcionBreve;
     if (mounted) setState(() {});
-  }
-
-  void _onChanged() {
-    if (!_hasChanges) {
-      setState(() => _hasChanges = true);
-    }
   }
 
   Future<void> _tomarFoto() async {
@@ -146,12 +124,7 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
                   maxHeight: 1024,
                   imageQuality: 85,
                 );
-                if (foto != null) {
-                  setState(() {
-                    _nuevaFoto = File(foto.path);
-                    _hasChanges = true;
-                  });
-                }
+                if (foto != null) _guardarFoto(File(foto.path));
               },
             ),
             ListTile(
@@ -165,68 +138,34 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
                   maxHeight: 1024,
                   imageQuality: 85,
                 );
-                if (foto != null) {
-                  setState(() {
-                    _nuevaFoto = File(foto.path);
-                    _hasChanges = true;
-                  });
-                }
+                if (foto != null) _guardarFoto(File(foto.path));
               },
             ),
-            if (_imagenUrlExistente != null || _nuevaFoto != null)
-              ListTile(
-                leading: const Icon(Icons.delete, color: Colors.red),
-                title: const Text('Eliminar imagen', style: TextStyle(color: Colors.red)),
-                onTap: () {
-                  Navigator.pop(context);
-                  setState(() {
-                    _nuevaFoto = null;
-                    _imagenUrlExistente = null;
-                    _hasChanges = true;
-                  });
-                },
-              ),
           ],
         ),
       ),
     );
   }
 
-  Future<void> _guardarCambios() async {
-    final nombre = _nombreController.text.trim();
-    if (nombre.isEmpty) {
-      _mostrarError('Ingresa el nombre');
-      return;
-    }
-
-    setState(() => _isLoading = true);
-
-    String? imagenUrl = _imagenUrlExistente;
-    if (_nuevaFoto != null) {
-      _mostrarSnackBar('📤 Subiendo foto...', Colors.blue);
-      final uploadResult = await ApiService.uploadImage(_nuevaFoto!);
-      if (uploadResult.isSuccess) imagenUrl = uploadResult.data;
-    }
-
-    final descripcion = _descripcionController.text.trim();
-
-    final result = await ApiService.actualizarProducto(
-      codigo: widget.producto['codigo'],
-      nombre: nombre,
-      descripcion: descripcion.isNotEmpty ? descripcion : null,
-      imagenUrl: imagenUrl,
-    );
-
-    setState(() => _isLoading = false);
-
-    if (result.isSuccess && mounted) {
-      _mostrarSnackBar('✅ Producto actualizado', Colors.green);
-      Navigator.pop(context, true);
+  /// La foto del producto se guarda en cuanto se elige (diseño 24 Dec 2026: ya no hay botón Guardar arriba).
+  Future<void> _guardarFoto(File archivo) async {
+    final anterior = _nuevaFoto;
+    setState(() { _nuevaFoto = archivo; _guardandoFoto = true; });
+    final subida = await ApiService.uploadImage(archivo);
+    final url = subida.isSuccess ? subida.data : null;
+    final result = url == null
+        ? null
+        : await ApiService.actualizarProducto(codigo: widget.producto['codigo'], imagenUrl: url);
+    if (!mounted) return;
+    if (url != null && result != null && result.isSuccess) {
+      setState(() { _imagenUrlExistente = url; _nuevaFoto = null; _guardandoFoto = false; });
+      widget.producto['imagenUrl'] = url;
+      _mostrarSnackBar('Foto guardada', FincasColors.ink);
     } else {
-      _mostrarError(result.error ?? 'Error al guardar');
+      setState(() { _nuevaFoto = anterior; _guardandoFoto = false; });
+      _mostrarError('No se guardó la foto: revisa la señal e inténtalo de nuevo.');
     }
   }
-
 
   void _mostrarConvertirSheet() {
     final cantidadUsarCtrl = TextEditingController(text: '1');
@@ -527,7 +466,7 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
   }
 
   Future<void> _confirmPop() async {
-    if (!_hasChanges && !_infoDirty && !_ajustesDirty) {
+    if (!_ajustesDirty) {
       if (mounted) Navigator.of(context).pop();
       return;
     }
@@ -558,40 +497,25 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
     return DefaultTabController(
       length: 3,
       child: PopScope(
-        canPop: !_hasChanges && !_infoDirty && !_ajustesDirty,
+        canPop: !_ajustesDirty,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) _confirmPop();
         },
         child: Scaffold(
-          backgroundColor: const Color(0xFFF5F4F0),
-          appBar: AppBar(
-            backgroundColor: const Color(0xFF231e14),
-            foregroundColor: Colors.white,
-            elevation: 0,
-            leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: _confirmPop),
-            title: Text(
-              _nombreController.text.isNotEmpty
-                  ? _nombreController.text
-                  : (widget.producto['nombre'] ?? 'Producto'),
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            actions: [
-              if (_hasChanges)
-                TextButton(
-                  onPressed: _isLoading ? null : _guardarCambios,
-                  child: const Text('Guardar', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-                ),
+          backgroundColor: ProductoEstilo.fondo,
+          appBar: CabeceraProducto(
+            titulo: _nombreController.text.isNotEmpty ? _nombreController.text : (widget.producto['nombre'] ?? 'Producto'),
+            onVolver: _confirmPop,
+            acciones: [
               IconButton(
-                icon: const Icon(Icons.print_rounded, size: 22),
-                tooltip: 'Imprimir muestra',
+                icon: const Icon(Icons.print_outlined, size: 22),
+                tooltip: 'Imprimir etiqueta',
                 onPressed: _abrirHojaMuestra,
               ),
               if ((widget.producto['codigo'] ?? '').toString().isNotEmpty)
                 IconButton(
-                  icon: const Icon(Icons.qr_code_rounded, size: 22),
-                  tooltip: widget.producto['codigo'],
+                  icon: const Icon(Icons.qr_code_2_rounded, size: 22),
+                  tooltip: 'Ver código QR',
                   onPressed: () {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
@@ -602,7 +526,7 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
                   },
                 ),
             ],
-            bottom: !_tuesta ? null : const TabBar(
+            abajo: !_tuesta ? null : const TabBar(
               indicatorColor: Colors.white,
               indicatorWeight: 3,
               labelColor: Colors.white,
@@ -617,7 +541,6 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
           ),
           body: Column(
             children: [
-              _buildProductHeader(),
               Expanded(
                 child: _isLoading
                     ? const Center(child: CircularProgressIndicator())
@@ -638,84 +561,103 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
     );
   }
 
-  // ── Tab: product header strip (image + inventory summary) ───────────────────
-  Widget _buildProductHeader() {
-    final roastedTotal = _roastedKg;
-    final greenTotal = _greenKg ?? 0.0;
-
-    return Container(
-        color: const Color(0xFF2d2720),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-        child: Row(
-          children: [
-            // Product image thumbnail (simple — no text overlays)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: SizedBox(
-                width: 68,
-                height: 68,
-                child: _nuevaFoto != null
-                    ? Image.file(_nuevaFoto!, fit: BoxFit.cover)
-                    : (_imagenUrlExistente != null && _imagenUrlExistente!.isNotEmpty)
-                        ? Image.network(
-                            _imagenUrlExistente!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => Container(
-                              color: Colors.grey.shade300,
-                              child: Icon(Icons.image_not_supported_outlined,
-                                  color: Colors.grey.shade500, size: 28),
-                            ),
-                          )
-                        : Container(
-                            color: Colors.grey.shade700,
-                            child: Icon(Icons.add_a_photo_outlined,
-                                color: Colors.grey.shade400, size: 28),
-                          ),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    widget.producto['descripcion']?.toString().isNotEmpty == true
-                        ? widget.producto['descripcion']
-                        : 'Sin descripción',
-                    style: const TextStyle(fontSize: 12, color: Colors.white54),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+  // ── Product card (design "Producto y presentaciones", 24 Dec 2026) ─────────
+  Widget _buildProductoCard() {
+    final nombre = _nombreController.text.isNotEmpty ? _nombreController.text : (widget.producto['nombre']?.toString() ?? 'Producto');
+    final desc = widget.producto['descripcion']?.toString() ?? '';
+    Widget foto;
+    if (_nuevaFoto != null) {
+      foto = Image.file(_nuevaFoto!, fit: BoxFit.cover);
+    } else if (_imagenUrlExistente != null && _imagenUrlExistente!.isNotEmpty) {
+      foto = Image.network(_imagenUrlExistente!, fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => const ColoredBox(color: ProductoEstilo.linea, child: Icon(Icons.image_outlined, color: ProductoEstilo.gris)));
+    } else if (_fotoPortadaPresentacion() != null) {
+      // Without its own photo, the product shows the default presentation's photo (design 24 Dec 2026).
+      foto = Image.network(_fotoPortadaPresentacion()!, fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => const ColoredBox(color: ProductoEstilo.linea, child: Icon(Icons.image_outlined, color: ProductoEstilo.gris)));
+    } else {
+      foto = const ColoredBox(color: ProductoEstilo.linea, child: Icon(Icons.image_outlined, color: ProductoEstilo.gris, size: 32));
+    }
+    return SeccionProducto(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: 102,
+            height: 102,
+            child: Stack(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: SizedBox(width: 92, height: 92, child: foto),
+                ),
+                if (_guardandoFoto)
+                  const Positioned.fill(right: 10, bottom: 10, child: Center(child: SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3)))),
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: Tooltip(
+                    message: 'Cambiar foto del producto',
+                    child: Material(
+                      color: ProductoEstilo.tinta,
+                      shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 3)),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: _guardandoFoto ? null : _tomarFoto,
+                        child: const SizedBox(width: 44, height: 44, child: Icon(Icons.photo_camera_outlined, color: Colors.white, size: 20)),
+                      ),
+                    ),
                   ),
-                  if (_tuesta) ...[
-                  const SizedBox(height: 8),
-                  Row(children: [
-                    _inventoryChip(Icons.eco_outlined, 'Verde', _fmtKg(greenTotal), Colors.green.shade400),
-                    const SizedBox(width: 8),
-                    _inventoryChip(Icons.local_fire_department_outlined, 'Tostado', _fmtKg(roastedTotal), Colors.orange.shade400),
-                  ]),
-                  ],
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(nombre, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: ProductoEstilo.tinta)),
+                const SizedBox(height: 4),
+                Text(desc.isNotEmpty ? desc : 'Sin descripción',
+                    maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.4, color: ProductoEstilo.gris)),
+                if (_tuesta) ...[
+                  // Café verde y tostado disponibles: información, no botones.
+                  const SizedBox(height: 4),
+                  Text('Verde ${_fmtKg(_greenKg ?? 0)} · Tostado ${_fmtKg(_roastedKg)}', style: ProductoEstilo.secundario),
+                ],
+                TextButton.icon(
+                  onPressed: _abrirInfo,
+                  style: TextButton.styleFrom(
+                    foregroundColor: ProductoEstilo.acento,
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, 44),
+                    textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('Editar información'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _inventoryChip(IconData icon, String label, String value, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 13, color: color),
-        const SizedBox(width: 4),
-        Text(value, style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w700)),
-      ]),
-    );
+  String? _fotoPortadaPresentacion() {
+    if (_presentaciones.isEmpty) return null;
+    final p = _presentaciones.firstWhere((x) => x.predeterminada, orElse: () => _presentaciones.first);
+    if (p.imageUrl != null && p.imageUrl!.isNotEmpty) return p.imageUrl;
+    return p.fotos.isNotEmpty ? p.fotos.first.url : null;
+  }
+
+  Future<void> _abrirInfo() async {
+    final info = await Navigator.of(context).push<ProductoInfo>(MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => EditarInfoProductoScreen(productId: widget.producto['codigo']?.toString() ?? ''),
+    ));
+    if (info != null) _infoGuardada(info);
   }
 
   // ── Tab: Lotes ─────────────────────────────────────────────────────────────
@@ -1140,135 +1082,104 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
 
   // ── Tab: Presentaciones ────────────────────────────────────────────────────
   Widget _buildPresentacionesTab() {
-    return GestureDetector(
-      onTap: () => FocusScope.of(context).unfocus(),
-      behavior: HitTestBehavior.translucent,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // Información general: nombre, descripciones, categoría y atributos del café
-          ProductoInfoGeneral(
-            expandida: _infoExpandida,
-            onAlternar: () => setState(() => _infoExpandida = !_infoExpandida),
+    final total = _presentaciones.fold<int>(0, (a, p) => a + (p.stock > 0 ? p.stock : 0));
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
+      children: [
+        _buildProductoCard(),
+        const SizedBox(height: 12),
+        SeccionProducto(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(child: Text('Presentaciones', style: ProductoEstilo.titulo)),
+                  if (_presentaciones.isNotEmpty)
+                    Text('$total ${total == 1 ? 'unidad' : 'unidades'} en total', style: ProductoEstilo.secundario),
+                ],
+              ),
+              const SizedBox(height: 4),
+              if (_loadingPresentaciones)
+                const Padding(padding: EdgeInsets.all(FincasSpacing.l), child: Center(child: FincasLoader(message: 'Cargando presentaciones...')))
+              else if (_presentaciones.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text('Todavía no hay presentaciones. Agrega una para que el producto aparezca con precio.', style: ProductoEstilo.secundario),
+                )
+              else
+                for (var k = 0; k < _presentaciones.length; k++)
+                  PresentacionFila(
+                    key: ValueKey('presentacion-${_presentaciones[k].id}'),
+                    presentacion: _presentaciones[k],
+                    simboloMoneda: _simboloMoneda,
+                    mostrarMolienda: _tuesta,
+                    ultima: k == _presentaciones.length - 1,
+                    onAbrir: () => _abrirPresentacion(_presentaciones[k]),
+                  ),
+              const SizedBox(height: 12),
+              Semantics(
+                button: true,
+                child: InkWell(
+                  onTap: () => _abrirPresentacion(null),
+                  borderRadius: BorderRadius.circular(14),
+                  child: const CustomPaint(
+                    painter: BordePunteado(),
+                    child: SizedBox(
+                      height: 48,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.add_rounded, color: ProductoEstilo.tinta, size: 20),
+                          SizedBox(width: 7),
+                          Text('Agregar presentación', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: ProductoEstilo.tinta)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        // Ajustes: stock manual y lote verde (café) y la moneda de los precios.
+        SeccionProducto(
+          child: ProductoPresentacionesAjustes(
             productId: widget.producto['codigo']?.toString() ?? '',
-            onDirtyChanged: (sucio) {
-              if (mounted && _infoDirty != sucio) setState(() => _infoDirty = sucio);
+            onAjustes: (a) {
+              if (mounted && (a.stockManual != _stockManual || a.simboloMoneda != _simboloMoneda || a.tuestaCafe != _tuesta)) {
+                setState(() { _stockManual = a.stockManual; _simboloMoneda = a.simboloMoneda; _tuesta = a.tuestaCafe; });
+              }
             },
-            onGuardado: _infoGuardada,
+            onDirtyChanged: (sucio) {
+              if (mounted && _ajustesDirty != sucio) setState(() => _ajustesDirty = sucio);
+            },
           ),
-
-          const SizedBox(height: FincasSpacing.l),
-
-          // Sección "Presentaciones": encabezado, ajustes (stock manual, lote verde, moneda) y la lista
-          FincasCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                FincasSeccionEncabezado(
-                  titulo: 'Presentaciones',
-                  subtitulo: 'Variantes con su precio, stock y B2B',
-                  expandida: _presentacionesExpandida,
-                  onAlternar: () => setState(() => _presentacionesExpandida = !_presentacionesExpandida),
-                ),
-                FincasPlegable(
-                  expandida: _presentacionesExpandida,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                const Divider(),
-                const SizedBox(height: FincasSpacing.s),
-                ProductoPresentacionesAjustes(
-                  productId: widget.producto['codigo']?.toString() ?? '',
-                  onAjustes: (a) {
-                    if (mounted && (a.stockManual != _stockManual || a.simboloMoneda != _simboloMoneda || a.tuestaCafe != _tuesta)) {
-                      setState(() { _stockManual = a.stockManual; _simboloMoneda = a.simboloMoneda; _tuesta = a.tuestaCafe; });
-                    }
-                  },
-                  onDirtyChanged: (sucio) {
-                    if (mounted && _ajustesDirty != sucio) setState(() => _ajustesDirty = sucio);
-                  },
-                ),
-                if (_loadingPresentaciones)
-                  const Padding(padding: EdgeInsets.all(FincasSpacing.l), child: Center(child: FincasLoader(message: 'Cargando presentaciones...')))
-                else if (_presentaciones.isEmpty && !_nuevaPresentacionAbierta)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: FincasSpacing.m),
-                    child: FincasMessageState(
-                      title: 'Sin presentaciones',
-                      message: 'Agrega una para que el producto aparezca con precio.',
-                    ),
-                  )
-                else
-                  ..._presentaciones.map((p) => PresentacionTile(
-                        key: ValueKey('presentacion-${p.id}'),
-                        presentacion: p,
-                        simboloMoneda: _simboloMoneda,
-                        stockManual: _stockManual || !_tuesta,
-                        mostrarMolienda: _tuesta,
-                        abierta: p.id == _presentacionAbiertaId,
-                        onAlternar: () => setState(() => _presentacionAbiertaId = p.id == _presentacionAbiertaId ? null : p.id),
-                        onEliminar: () => _eliminarPresentacion(p),
-                        formulario: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            PresentacionForm(
-                              key: ValueKey('form-${p.id}'),
-                              presentacion: p,
-                              stockManual: _stockManual || !_tuesta,
-                              mostrarMolienda: _tuesta,
-                              simboloMoneda: _simboloMoneda,
-                              onGuardar: (d) => _guardarPresentacion(d, existente: p),
-                            ),
-                            const SizedBox(height: FincasSpacing.l),
-                            const Divider(),
-                            const SizedBox(height: FincasSpacing.m),
-                            PresentacionFotos(
-                              key: ValueKey('fotos-${p.id}'),
-                              fotos: p.fotos,
-                              max: ApiService.maxFotosPresentacion,
-                              onSubir: (archivo) => _subirFotoPresentacion(p, archivo),
-                              onQuitar: (foto) => _quitarFotoPresentacion(p, foto),
-                            ),
-                          ],
-                        ),
-                      )),
-                // Presentación nueva: una tarjeta más de la lista, abierta con su formulario
-                if (_nuevaPresentacionAbierta)
-                  PresentacionNuevaCard(
-                    key: _nuevaPresentacionKey,
-                    formulario: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        PresentacionForm(
-                          stockManual: _stockManual || !_tuesta,
-                          mostrarMolienda: _tuesta,
-                          simboloMoneda: _simboloMoneda,
-                          onCancelar: () => setState(() => _nuevaPresentacionAbierta = false),
-                          onGuardar: (d) async {
-                            final error = await _guardarPresentacion(d);
-                            if (error == null && mounted) setState(() => _nuevaPresentacionAbierta = false);
-                            return error;
-                          },
-                        ),
-                        const SizedBox(height: FincasSpacing.s),
-                        const Text('Guarda la presentación para poder agregarle fotos.', style: FincasText.caption),
-                      ],
-                    ),
-                  ),
-                const SizedBox(height: FincasSpacing.s),
-                if (!_nuevaPresentacionAbierta)
-                  FincasSecondaryButton(label: 'Agregar presentación', onPressed: _abrirNuevaPresentacion),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 32),
-        ],
-      ),
+        ),
+      ],
     );
+  }
+
+  /// Opens one presentation (or a new one, with null) in its own full screen.
+  Future<void> _abrirPresentacion(Presentacion? p) async {
+    final nombre = _nombreController.text.isNotEmpty ? _nombreController.text : (widget.producto['nombre']?.toString() ?? '');
+    await Navigator.of(context).push<bool>(CupertinoPageRoute(
+      builder: (_) => EditarPresentacionScreen(
+        nombreProducto: nombre,
+        presentacion: p,
+        stockManual: _stockManual || !_tuesta,
+        mostrarMolienda: _tuesta,
+        simboloMoneda: _simboloMoneda,
+        onGuardar: (d) => _guardarPresentacion(d, existente: p),
+        // The only presentation cannot be deleted: the product would have no price (design 24 Dec 2026).
+        onEliminar: (p != null && _presentaciones.length > 1) ? () => _borrarPresentacion(p) : null,
+        onSubirFoto: p == null ? null : (archivo) => _subirFotoPresentacion(p, archivo),
+        onQuitarFoto: p == null ? null : (foto) => _quitarFotoPresentacion(p, foto),
+        actual: p == null ? null : () => _presentaciones.where((x) => x.id == p.id).firstOrNull,
+      ),
+    ));
   }
 
   Widget _buildImagen() {
@@ -2012,28 +1923,14 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
     );
   }
 
-  Future<void> _eliminarPresentacion(Presentacion p) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Eliminar presentación'),
-        content: Text('¿Eliminar la presentación "${p.etiqueta}"?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Eliminar', style: TextStyle(color: Colors.red))),
-        ],
-      ),
-    );
-    if (ok != true) return;
+  /// Deletes a presentation; the edit screen already asked. Returns null or the error.
+  Future<String?> _borrarPresentacion(Presentacion p) async {
     final productId = widget.producto['codigo']?.toString() ?? '';
     final result = await ApiService.eliminarPresentacion(productId: productId, presentationId: p.id);
-    if (result.isSuccess) {
-      _cargarPresentaciones();
-      if (mounted) _mostrarSnackBar('Presentación eliminada', Colors.green);
-    } else {
-      if (mounted) _mostrarSnackBar(result.error ?? 'Error eliminando', Colors.red);
-    }
+    if (!result.isSuccess) return result.error ?? 'No se pudo eliminar la presentación';
+    await _cargarPresentaciones(silencioso: true);
+    if (mounted) _mostrarSnackBar('Presentación eliminada', FincasColors.ink);
+    return null;
   }
 
   /// Crea o actualiza una presentación. Devuelve null si salió bien o el mensaje de error.
@@ -2096,21 +1993,6 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
     );
     if (error == null) await _cargarPresentaciones(silencioso: true);
     return error;
-  }
-
-  /// Abre la tarjeta de presentación nueva dentro de la lista y la lleva a la vista.
-  void _abrirNuevaPresentacion() {
-    setState(() {
-      _nuevaPresentacionAbierta = true;
-      _presentacionAbiertaId = null; // las demás se cierran para que la nueva quede a la vista
-      _presentacionesExpandida = true;
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final contexto = _nuevaPresentacionKey.currentContext;
-      if (contexto != null) {
-        Scrollable.ensureVisible(contexto, duration: const Duration(milliseconds: 250), curve: Curves.easeInOut, alignment: 0.05);
-      }
-    });
   }
 
   // ── Impresión de etiqueta de muestra ────────────────────────────────────────
