@@ -1080,6 +1080,37 @@ class ApiService {
     }
   }
 
+  /// Agregar producto in the order detail (24 Dec 2026): only a pending order; the server sets the price.
+  static Future<ApiResponse<Map<String, dynamic>>> agregarItemPedido({
+    required String pedidoId,
+    required String productoId,
+    String? presentacionId,
+    required double cantidad,
+    String? grind,
+    String? nombre,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/api/pedidos/$businessId/$pedidoId/items'),
+        headers: headers,
+        body: jsonEncode({
+          'productoId': productoId,
+          if (presentacionId != null && presentacionId.isNotEmpty) 'presentacionId': presentacionId,
+          'cantidad': cantidad,
+          if (grind != null && grind.isNotEmpty) 'grind': grind,
+          if (nombre != null && nombre.isNotEmpty) 'nombre': nombre,
+        }),
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 201 || response.statusCode == 200) {
+        return ApiResponse.success(Map<String, dynamic>.from(data as Map));
+      }
+      return ApiResponse.error((data is Map ? data['error'] : null) ?? 'No se pudo agregar el producto');
+    } catch (e) {
+      return ApiResponse.error('No se agregó: revisa la señal e inténtalo de nuevo.');
+    }
+  }
+
   static Future<ApiResponse<void>> actualizarCostoEnvio({
     required String pedidoId,
     required double costoEnvio,

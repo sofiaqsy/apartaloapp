@@ -20,12 +20,12 @@ import '../../helpers/producto_parser.dart';
 import 'seccion_pago_widget.dart';
 import '../../../../registrar_pago_comprobante_screen.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
-import 'seccion_atencion_widget.dart';
 import 'editar_entrega_screen.dart';
 import 'header_pedido_widget.dart';
 import 'info_basica_widget.dart';
 import 'lista_productos_widget.dart';
 import 'pedido_estilo.dart';
+import 'agregar_producto_screen.dart';
 import '../../../../../services/pedido_pdf_service.dart';
 import '../../../../detalle_cliente_screen.dart';
 
@@ -1228,21 +1228,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                       _seccionProductos(productos, estado),
                       if (estado != 'CANCELADO') ...[
                         const SizedBox(height: 12),
-                        // Disponibilidad de stock y producir desde receta (antes la pestaña PEDIDO)
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: PedidoEstilo.borde),
-                          ),
-                          child: SeccionAtencionWidget(
-                            pedido: widget.pedido,
-                            onStockActualizado: widget.onActualizado,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
+                        // Disponibilidad de stock: quitada del detalle (General Manager, 24 dic 2026: "remove disponibilidad de stock").
                         _buildTabEntrega(),
                       ],
                       const SizedBox(height: 12),
@@ -1328,12 +1314,58 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
       titulo: 'Productos',
       etiqueta: Text('${textoCantidad(unidades)} ${unidades == 1 ? 'unidad' : 'unidades'}',
           style: const TextStyle(fontSize: 14, color: PedidoEstilo.gris)),
-      child: ListaProductosWidget(
-        productos: productos,
-        editable: editable,
-        onEditTap: editable ? _editarProducto : null,
-        conTitulo: false,
-      ),
+      child: Column(children: [
+        ListaProductosWidget(
+          productos: productos,
+          editable: editable,
+          onEditTap: editable ? _editarProducto : null,
+          conTitulo: false,
+        ),
+        // Agregar producto (design 2.7, General Manager 24 Dec 2026): only while the order is pending.
+        if (editable) ...[
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _agregarProducto,
+              icon: const Icon(Icons.add, size: 20),
+              label: const Text('Agregar producto'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: PedidoEstilo.azul,
+                minimumSize: const Size(0, 48),
+                side: const BorderSide(color: PedidoEstilo.azul),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
+
+  Future<void> _agregarProducto() async {
+    final pedidoId = widget.pedido['id']?.toString() ?? '';
+    if (pedidoId.isEmpty) return;
+    final agregado = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(fullscreenDialog: true, builder: (_) => AgregarProductoScreen(pedidoId: pedidoId)),
+    );
+    if (agregado != true || !mounted) return;
+    // The server has the new lines and totals: read the order again.
+    final nuevo = await ApiService.getPedido(pedidoId);
+    if (!mounted) return;
+    if (nuevo != null) {
+      setState(() {
+        for (final k in ['productos', 'productosDetalle', 'total', 'subtotal', 'costoEnvio', 'descuento']) {
+          if (nuevo.containsKey(k)) widget.pedido[k] = nuevo[k];
+        }
+        _productosEnriquecidos = null;
+      });
+      _enriquecerProductos();
+    }
+    widget.onActualizado();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Producto agregado'), duration: Duration(seconds: 2)),
     );
   }
 
