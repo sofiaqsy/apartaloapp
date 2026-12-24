@@ -20,6 +20,7 @@ import 'seccion_pago_widget.dart';
 import '../../../../registrar_pago_comprobante_screen.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'seccion_atencion_widget.dart';
+import 'editar_entrega_screen.dart';
 import 'header_pedido_widget.dart';
 import 'info_basica_widget.dart';
 import 'lista_productos_widget.dart';
@@ -1383,12 +1384,45 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
     }
   }
 
+  Future<void> _abrirEditarEntrega(String pedidoId) async {
+    final r = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(builder: (_) => EditarEntregaScreen(pedidoId: pedidoId)),
+    );
+    if (r == null || !mounted) return;
+    final actual = Map<String, dynamic>.from(r['actual'] as Map? ?? {});
+    final ag = actual['agencia'] is Map ? Map<String, dynamic>.from(actual['agencia'] as Map) : null;
+    setState(() {
+      final oldCosto = ((widget.pedido['costoEnvio'] ?? 0) as num).toDouble();
+      final oldTotal = ((widget.pedido['total'] ?? 0) as num).toDouble();
+      final nuevo = ((actual['costoEnvio'] ?? oldCosto) as num).toDouble();
+      widget.pedido['tipoEnvio'] = actual['tipo'] ?? widget.pedido['tipoEnvio'];
+      widget.pedido['tipoEntrega'] = widget.pedido['tipoEnvio'];
+      widget.pedido['empresaEnvio'] = actual['courier'] ?? '';
+      widget.pedido['agenciaEnvio'] = ag?['nombre'] ?? '';
+      widget.pedido['agenciaDireccion'] = ag?['direccion'] ?? '';
+      widget.pedido['agenciaCiudad'] = [ag?['distrito'], ag?['departamento']].where((e) => (e ?? '').toString().isNotEmpty).join(', ');
+      widget.pedido['costoEnvio'] = nuevo;
+      widget.pedido['total'] = oldTotal - oldCosto + nuevo;
+      _delivery = null; // the order's own data is now the newest
+    });
+    widget.onActualizado();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Entrega guardada'), duration: Duration(seconds: 2)),
+    );
+  }
+
   Widget _buildTabEntrega() {
     // ── Preferir datos de la hoja Delivery, fallback al pedido ──────────────
     final d = _delivery; // puede ser null si aún no cargó o no tiene registro
 
     final tipoEnvio    = (d?['tipoEnvio']        ?? widget.pedido['tipoEnvio']    ?? '').toString().toUpperCase();
     final empresaEnvio = (d?['empresaEnvio']      ?? widget.pedido['empresaEnvio'] ?? '').toString();
+    // Agencia elegida en Editar entrega (24 Dec 2026)
+    final agenciaEnvio     = (widget.pedido['agenciaEnvio'] ?? '').toString();
+    final agenciaDireccion = (widget.pedido['agenciaDireccion'] ?? '').toString();
+    final agenciaCiudad    = (widget.pedido['agenciaCiudad'] ?? '').toString();
+    final estadoPedido     = (widget.pedido['estado'] ?? '').toString().toUpperCase();
+    final puedeEditar      = !['COMPLETADO', 'CANCELADO', 'ENTREGADO'].contains(estadoPedido);
     final estadoDel    = (d?['estadoDelivery']    ?? '').toString();
 
     // Origen
@@ -1526,9 +1560,11 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                   iconColor: Colors.purple.shade600,
                   bgColor: Colors.purple.shade50,
                   label: 'AGENCIA COURIER',
-                  name: empresaEnvio.isNotEmpty ? empresaEnvio : (destinoNombre.isNotEmpty ? destinoNombre : 'Courier'),
-                  addr: destinoDireccion,
-                  city: destinoCiudad,
+                  name: agenciaEnvio.isNotEmpty
+                      ? '${empresaEnvio.isNotEmpty ? '$empresaEnvio · ' : ''}$agenciaEnvio'
+                      : (empresaEnvio.isNotEmpty ? empresaEnvio : (destinoNombre.isNotEmpty ? destinoNombre : 'Courier')),
+                  addr: agenciaEnvio.isNotEmpty ? agenciaDireccion : destinoDireccion,
+                  city: agenciaEnvio.isNotEmpty ? agenciaCiudad : destinoCiudad,
                 )
               else
                 _routeBlock(
@@ -1558,6 +1594,18 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+              ],
+
+              if (puedeEditar && pedidoId.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _abrirEditarEntrega(pedidoId),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('Editar entrega'),
                   ),
                 ),
               ],

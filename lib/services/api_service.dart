@@ -1098,6 +1098,48 @@ class ApiService {
     }
   }
 
+  // ==================== ENTREGA EDITABLE (24 Dec 2026) ====================
+
+  static Future<ApiResponse<Map<String, dynamic>>> _entregaJson(Future<http.Response> req, String fallo) async {
+    try {
+      final response = await req.timeout(const Duration(seconds: 15));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data is Map) return ApiResponse.success(Map<String, dynamic>.from(data));
+      return ApiResponse.error((data is Map ? data['error'] : null)?.toString() ?? fallo);
+    } catch (e) {
+      return ApiResponse.error('No se pudo conectar. Revisa la señal e inténtalo de nuevo.');
+    }
+  }
+
+  /// Entrega actual, paquete, 3 agencias de Shalom más cercanas y precio sugerido.
+  static Future<ApiResponse<Map<String, dynamic>>> getEntrega(String pedidoId) => _entregaJson(
+        http.get(Uri.parse('$baseUrl/api/pedidos/$businessId/${Uri.encodeComponent(pedidoId)}/entrega'), headers: headers),
+        'No se pudo cargar la entrega');
+
+  /// Precio de Shalom para el paquete escrito.
+  static Future<ApiResponse<Map<String, dynamic>>> cotizarEntrega(String pedidoId, Map<String, double?> paquete) => _entregaJson(
+        http.post(Uri.parse('$baseUrl/api/pedidos/$businessId/${Uri.encodeComponent(pedidoId)}/entrega/cotizar'),
+            headers: headers, body: jsonEncode(paquete)),
+        'No se pudo calcular el precio');
+
+  static Future<ApiResponse<Map<String, dynamic>>> guardarEntrega({
+    required String pedidoId,
+    required String tipo,
+    String? agenciaId,
+    required double costoEnvio,
+    Map<String, double?> paquete = const {},
+  }) =>
+      _entregaJson(
+          http.put(Uri.parse('$baseUrl/api/pedidos/$businessId/${Uri.encodeComponent(pedidoId)}/entrega'),
+              headers: headers,
+              body: jsonEncode({'tipo': tipo, 'agenciaId': agenciaId, 'costoEnvio': costoEnvio, ...paquete})),
+          'No se guardó la entrega');
+
+  /// Buscar agencias de Shalom, 20 por página.
+  static Future<ApiResponse<Map<String, dynamic>>> buscarAgenciasShalom(String q, {int pagina = 1}) => _entregaJson(
+        http.get(Uri.parse('$baseUrl/api/shalom/agencias?q=${Uri.encodeQueryComponent(q)}&pagina=$pagina'), headers: headers),
+        'No se pudieron cargar las agencias');
+
   // ==================== UPLOAD A SUPABASE STORAGE ====================
 
   /// Subir imagen usando signed URL (sin base64, sin pasar el archivo por el backend).
