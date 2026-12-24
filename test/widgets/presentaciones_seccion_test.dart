@@ -375,6 +375,44 @@ void main() {
         presentacion: _pres(molienda: ['green']), mostrarMolienda: false, onAlternar: () {}, onEliminar: () {}))));
     expect(find.textContaining('Verde'), findsNothing);
   });
+
+  test('maceta y altura en la etiqueta (24 Dec 2026)', () {
+    Presentacion m(String? altura) => Presentacion.fromMap({'id': 'm1', 'contenido': 15, 'unidad': 'maceta', 'precio': 40, 'stock': 3, 'altura': altura});
+    expect(m('35-38 cm').etiqueta, 'Maceta #15 · 35-38 cm');
+    expect(m(null).etiqueta, 'Maceta #15');
+    expect(m('  ').etiqueta, 'Maceta #15');
+    expect(_pres().etiqueta, '250g');
+  });
+
+  testWidgets('sin tueste: Maceta, N.º de maceta y Altura; café no ve Altura (24 Dec 2026)', (t) async {
+    PresentacionDatos? guardado;
+    await t.pumpWidget(MaterialApp(theme: FincasTheme.light(), home: Scaffold(body: SingleChildScrollView(
+        child: PresentacionForm(stockManual: true, mostrarMolienda: false, onGuardar: (d) async { guardado = d; return null; })))));
+    await t.pumpAndSettle();
+    expect(find.text('Altura (opcional)'), findsOneWidget);
+    await t.tap(find.text('Unidad'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('maceta').last);
+    await t.pumpAndSettle();
+    expect(find.text('N.º de maceta'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'N.º de maceta'), '15');
+    await t.enterText(find.widgetWithText(TextField, 'Altura (opcional)'), ' 35-38 cm ');
+    await t.enterText(find.widgetWithText(TextField, 'Precio público'), '40');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await t.pumpAndSettle();
+    final guardar = find.text('Crear presentación');
+    await t.ensureVisible(guardar);
+    await t.tap(guardar);
+    await t.pumpAndSettle();
+    expect(guardado?.unidad, 'maceta');
+    expect(guardado?.contenido, 15);
+    expect(guardado?.altura, '35-38 cm');
+
+    await t.pumpWidget(MaterialApp(theme: FincasTheme.light(), home: Scaffold(body: SingleChildScrollView(
+        child: PresentacionForm(onGuardar: (_) async => null)))));
+    await t.pumpAndSettle();
+    expect(find.text('Altura (opcional)'), findsNothing);
+  });
 }
 
 extension on bool {

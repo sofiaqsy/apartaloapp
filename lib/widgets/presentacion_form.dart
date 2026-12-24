@@ -15,6 +15,7 @@ class PresentacionDatos {
   final bool predeterminada;
   final bool visible;
   final List<String> molienda;
+  final String altura; // '' when empty
 
   const PresentacionDatos({
     required this.contenido,
@@ -27,6 +28,7 @@ class PresentacionDatos {
     this.predeterminada = false,
     this.visible = true,
     this.molienda = const [],
+    this.altura = '',
   });
 }
 
@@ -67,6 +69,7 @@ class _PresentacionFormState extends State<PresentacionForm> {
   late final TextEditingController _cantidadB2b;
   late final TextEditingController _pedidoMinimo;
   late final TextEditingController _stock;
+  late final TextEditingController _altura;
   late String _unidad;
   late bool _predeterminada;
   late bool _visible;
@@ -91,18 +94,19 @@ class _PresentacionFormState extends State<PresentacionForm> {
     _cantidadB2b = TextEditingController(text: p?.cantidadB2b != null ? '${p!.cantidadB2b}' : '');
     _pedidoMinimo = TextEditingController(text: p != null ? '${p.pedidoMinimo}' : '1');
     _stock = TextEditingController(text: p != null ? '${p.stock}' : '0');
+    _altura = TextEditingController(text: p?.altura ?? '');
     _unidad = p?.unidad ?? 'g';
     _predeterminada = p?.predeterminada ?? false;
     _visible = p?.visible ?? true;
     _molienda = List<String>.from(p?.molienda ?? const []);
-    for (final c in [_contenido, _precio, _precioB2b, _cantidadB2b, _pedidoMinimo, _stock]) {
+    for (final c in [_contenido, _precio, _precioB2b, _cantidadB2b, _pedidoMinimo, _stock, _altura]) {
       c.addListener(_alEditar);
     }
   }
 
   @override
   void dispose() {
-    for (final c in [_contenido, _precio, _precioB2b, _cantidadB2b, _pedidoMinimo, _stock]) {
+    for (final c in [_contenido, _precio, _precioB2b, _cantidadB2b, _pedidoMinimo, _stock, _altura]) {
       c.dispose();
     }
     super.dispose();
@@ -136,6 +140,7 @@ class _PresentacionFormState extends State<PresentacionForm> {
       predeterminada: _predeterminada,
       visible: _visible,
       molienda: _molienda,
+      altura: _altura.text.trim(),
     );
   }
 
@@ -153,7 +158,8 @@ class _PresentacionFormState extends State<PresentacionForm> {
         (widget.stockManual && (_entero(_stock) ?? 0) != p.stock) ||
         _predeterminada != p.predeterminada ||
         _visible != p.visible ||
-        _molienda.join(',') != p.molienda.join(',');
+        _molienda.join(',') != p.molienda.join(',') ||
+        _altura.text.trim() != (p.altura ?? '');
   }
 
   Future<void> _guardar() async {
@@ -196,14 +202,16 @@ class _PresentacionFormState extends State<PresentacionForm> {
       children: [
         _par(
           apilar,
-          _campo('Contenido', _contenido, hint: 'Ej: 250', error: _errorContenido, decimal: true),
+          _unidad == 'maceta'
+              ? _campo('N.º de maceta', _contenido, hint: 'Ej: 15', error: _errorContenido, decimal: true)
+              : _campo('Contenido', _contenido, hint: 'Ej: 250', error: _errorContenido, decimal: true),
           DropdownButtonFormField<String>(
             key: ValueKey('unidad-$_unidad'),
             initialValue: _unidad,
             isExpanded: true, // "unidad" o "viaje" en un teléfono angosto con letra grande: se corta, no se desborda
             decoration: const InputDecoration(labelText: 'Unidad'),
             items: [
-              for (final u in [..._unidades, if (!_unidades.contains(_unidad)) _unidad])
+              for (final u in [..._unidades, if (!widget.mostrarMolienda || _unidad == 'maceta') 'maceta', if (!_unidades.contains(_unidad) && _unidad != 'maceta') _unidad])
                 DropdownMenuItem(value: u, child: Text(u, overflow: TextOverflow.ellipsis)),
             ],
             onChanged: _guardando ? null : (v) => setState(() => _unidad = v ?? _unidad),
@@ -211,6 +219,17 @@ class _PresentacionFormState extends State<PresentacionForm> {
           flexA: 3,
           flexB: 2,
         ),
+        // Height for a business that does not roast (plants), or when one is already saved (24 Dec 2026).
+        if (!widget.mostrarMolienda || (widget.presentacion?.altura != null)) ...[
+          const SizedBox(height: FincasSpacing.field),
+          TextField(
+            controller: _altura,
+            enabled: !_guardando,
+            maxLength: 40,
+            textCapitalization: TextCapitalization.none,
+            decoration: const InputDecoration(labelText: 'Altura (opcional)', hintText: 'Ej: 35-38 cm', counterText: ''),
+          ),
+        ],
         const SizedBox(height: FincasSpacing.field),
         _par(
           apilar,
