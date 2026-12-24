@@ -76,6 +76,9 @@ void main() {
     expect(etiquetaPresentacion(250, 'g'), '250g');
     expect(etiquetaPresentacion(1000, 'g'), '1kg');
     expect(etiquetaPresentacion(1500, 'g'), '1.5kg');
+    expect(etiquetaPresentacion(1, 'unidad'), '1 unidad');
+    expect(etiquetaPresentacion(15, 'maceta'), 'Maceta #15');
+    expect(etiquetaPresentacion(250, 'g'), '250g');
     expect(etiquetaPresentacion(250, 'ml'), '250ml');
   });
 

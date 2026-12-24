@@ -1,3 +1,4 @@
+import '../models/etiqueta_presentacion.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -1967,18 +1968,8 @@ class Presentacion {
         fotos:         ((m['fotos'] as List?) ?? const []).map((f) => FotoPresentacion.fromMap(Map<String, dynamic>.from(f as Map))).toList(),
       );
 
-  String get etiqueta {
-    final c = contenido.toDouble();
-    // A pot is named by its number: "Maceta #15" (Anturio Wasi, 24 Dec 2026).
-    if (unidad == 'maceta') return 'Maceta #${c % 1 == 0 ? contenido.toInt() : contenido}';
-    if (unidad == 'g' && c >= 1000) {
-      final kg = c / 1000;
-      return '${kg % 1 == 0 ? kg.toInt() : kg}kg';
-    }
-    // A word unit gets a space ("1 unidad", "2 días"); g, kg and ml stay together ("250g").
-    final espacio = unidad.length > 2 ? ' ' : '';
-    return '${c % 1 == 0 ? contenido.toInt() : contenido}$espacio$unidad';
-  }
+  String get etiqueta => etiquetaPresentacion(contenido, unidad);
+
 }
 
 // ─────────────────────────────────────────────────────────────

@@ -1,3 +1,4 @@
+import '../models/etiqueta_presentacion.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1310,15 +1311,9 @@ class _PreciosPersonalizadosSheetState extends State<_PreciosPersonalizadosSheet
     _cargarDatos();
   }
 
-  String _etiquetaPresentacion(Map<String, dynamic> pp) {
-    final contenido = (pp['contenido'] as num?)?.toDouble() ?? 1;
-    final unidad = pp['unidad']?.toString() ?? 'und';
-    if (unidad == 'g' && contenido >= 1000) {
-      final kg = contenido / 1000;
-      return '${kg % 1 == 0 ? kg.toInt() : kg}kg';
-    }
-    return '${contenido % 1 == 0 ? contenido.toInt() : contenido}$unidad';
-  }
+  String _etiquetaPresentacion(Map<String, dynamic> pp) =>
+      etiquetaPresentacion((pp['contenido'] as num?) ?? 1, pp['unidad']?.toString() ?? '');
+
 
   Future<void> _cargarDatos() async {
     final resultados = await Future.wait([

@@ -1,3 +1,4 @@
+import '../models/etiqueta_presentacion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/api_service.dart';
@@ -246,15 +247,9 @@ class _CrearCotizacionScreenState extends State<CrearCotizacionScreen> {
   }
 
   /// Mismo formato que `_PreciosPersonalizadosSheet`: "250g", "1kg".
-  static String _etiquetaPresentacion(Map<String, dynamic> pp) {
-    final contenido = (pp['contenido'] as num?)?.toDouble() ?? 0;
-    final unidad = pp['unidad']?.toString() ?? '';
-    if (unidad == 'g' && contenido >= 1000) {
-      final kg = contenido / 1000;
-      return '${kg % 1 == 0 ? kg.toInt() : kg}kg';
-    }
-    return '${contenido % 1 == 0 ? contenido.toInt() : contenido}$unidad';
-  }
+  static String _etiquetaPresentacion(Map<String, dynamic> pp) =>
+      etiquetaPresentacion((pp['contenido'] as num?) ?? 1, pp['unidad']?.toString() ?? '');
+
 
   /// Misma traducción que la hoja de precios personalizados.
   static List<String> _etiquetasMolienda(Map<String, dynamic> pp) {

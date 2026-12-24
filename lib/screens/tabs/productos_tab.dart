@@ -635,14 +635,15 @@ class _ProductosTabState extends State<ProductosTab> with SingleTickerProviderSt
     FocusScope.of(context).unfocus();
     setState(() => _enOtraPantalla = true);
 
-    final resultado = await Navigator.push(
+    await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => DetalleProductoScreen(producto: producto)),
     );
     
     if (mounted) {
       setState(() => _enOtraPantalla = false);
-      if (resultado == true) _cargarProductos(refresh: true);
+      // Always reload: going back with the arrow or a swipe returns null, and the list kept old units and prices (24 Dec 2026).
+      _cargarProductos(refresh: true);
     }
   }
 

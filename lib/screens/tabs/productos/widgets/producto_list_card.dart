@@ -1,13 +1,7 @@
 import 'package:flutter/material.dart';
 
-/// Etiqueta legible de una presentación: 250g, 1kg, 500ml...
-String etiquetaPresentacion(num contenido, String unidad) {
-  if (unidad == 'g' && contenido >= 1000) {
-    final kg = contenido.toDouble() / 1000;
-    return '${kg % 1 == 0 ? kg.toInt() : kg}kg';
-  }
-  return '${contenido % 1 == 0 ? contenido.toInt() : contenido}$unidad';
-}
+export '../../../../models/etiqueta_presentacion.dart';
+import '../../../../models/etiqueta_presentacion.dart';
 
 /// Producto en la lista: imagen y nombre arriba, una fila por presentación debajo (diseño anterior).
 class ProductoListCard extends StatelessWidget {
@@ -148,14 +142,7 @@ class _PresentacionRow extends StatelessWidget {
     final predeterminada = pp['predeterminada'] == true;
     final stockBajo = stock < 5;
 
-    // Friendly label
-    String etiqueta;
-    if (unidad == 'g' && contenido >= 1000) {
-      final kg = contenido.toDouble() / 1000;
-      etiqueta = '${kg % 1 == 0 ? kg.toInt() : kg}kg';
-    } else {
-      etiqueta = '${contenido % 1 == 0 ? contenido.toInt() : contenido}$unidad';
-    }
+    final etiqueta = etiquetaPresentacion(contenido, unidad);
 
     final imageUrl = pp['imageUrl'] as String?;
 
