@@ -1020,7 +1020,6 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
                                     final ws = (c['whatsapp'] ?? '').toString();
                                     final telefono = (c['telefono'] ?? '').toString();
                                     final direccion = _construirDireccionEnvio(c);
-                                    final tipoEnvio = (c['tipoEnvio'] ?? '').toString().toUpperCase();
                                     return ListTile(
                                       leading: CircleAvatar(
                                         backgroundColor: Colors.blue.shade50,
@@ -1048,16 +1047,7 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
                                         ],
                                       ),
                                       isThreeLine: direccion.isNotEmpty,
-                                      trailing: tipoEnvio.isNotEmpty
-                                          ? Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: Colors.blue.shade50,
-                                                borderRadius: BorderRadius.circular(6),
-                                              ),
-                                              child: Text(tipoEnvio, style: TextStyle(fontSize: 10, color: Colors.blue.shade700)),
-                                            )
-                                          : null,
+                                    // No shipping label: Datos de envío belong to the pedido, not the customer (24 Dec 2026).
                                       onTap: () {
                                         Navigator.pop(ctx);
                                         _seleccionarCliente(c);

@@ -808,7 +808,6 @@ class _CrearPreventaScreenState extends State<CrearPreventaScreen>
                                   final ws        = (c['whatsapp']  ?? '').toString();
                                   final telefono  = (c['telefono']  ?? '').toString();
                                   final direccion = _construirDireccionEnvio(c);
-                                  final tipoEnvio = (c['tipoEnvio'] ?? '').toString().toUpperCase();
                                   return ListTile(
                                     leading: CircleAvatar(
                                       backgroundColor: const Color(0xFFE65100).withOpacity(0.1),
@@ -834,18 +833,7 @@ class _CrearPreventaScreenState extends State<CrearPreventaScreen>
                                       ],
                                     ),
                                     isThreeLine: direccion.isNotEmpty,
-                                    trailing: tipoEnvio.isNotEmpty
-                                        ? Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFE65100).withOpacity(0.08),
-                                              borderRadius: BorderRadius.circular(6),
-                                            ),
-                                            child: Text(tipoEnvio,
-                                                style: const TextStyle(
-                                                    fontSize: 10, color: Color(0xFFE65100))),
-                                          )
-                                        : null,
+                                    // No shipping label: Datos de envío belong to the pedido, not the customer (24 Dec 2026).
                                     onTap: () {
                                       Navigator.pop(ctx);
                                       _seleccionarCliente(c);
