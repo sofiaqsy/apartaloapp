@@ -13,7 +13,7 @@ class EditarEntregaScreen extends StatefulWidget {
   final String pedidoId;
   // For tests: replace the server calls.
   final Future<ApiResponse<Map<String, dynamic>>> Function(String pedidoId)? cargar;
-  final Future<ApiResponse<Map<String, dynamic>>> Function(String pedidoId, Map<String, double?> paquete)? cotizar;
+  final Future<ApiResponse<Map<String, dynamic>>> Function(String pedidoId, Map<String, double?> paquete, {String? agenciaId})? cotizar;
   final Future<ApiResponse<Map<String, dynamic>>> Function({required String pedidoId, required String tipo, String? agenciaId, required double costoEnvio, Map<String, double?> paquete})? guardar;
   final Future<ApiResponse<Map<String, dynamic>>> Function(String q, {int pagina})? buscar;
 
@@ -34,6 +34,8 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
   Map<String, dynamic>? _agencia;
   // With an agency chosen, only that one shows; the others only after 'Cambiar agencia' (General Manager, 24 Dec 2026).
   bool _eligiendo = false;
+  // false: the chosen agency is too small for the package (the server says so; Shalom Pro limits, 24 Dec 2026).
+  bool? _agenciaRecibe;
   Map<String, dynamic>? _precio; // {precio, talla, dias, motivo}
   Map<String, dynamic>? _estimado;
   bool _costoEditado = false;
@@ -99,6 +101,7 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
     _tipo = _tipos.containsKey(actual['tipo']) ? actual['tipo'] as String : 'LOCAL';
     final ag = actual['agencia'];
     _agencia = ag is Map && ag['id'] != null ? Map<String, dynamic>.from(ag) : null;
+    _agenciaRecibe = _agencia?['recibe'] as bool?;
     _peso.text = _num(paquete['pesoKg']);
     _largo.text = _num(caja?['largo']);
     _ancho.text = _num(caja?['ancho']);
@@ -122,10 +125,17 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
   }
 
   Future<void> _cotizar() async {
-    final r = await (widget.cotizar ?? ApiService.cotizarEntrega)(widget.pedidoId, _paquete);
+    final r = await (widget.cotizar ?? ApiService.cotizarEntrega)(widget.pedidoId, _paquete, agenciaId: _agencia?['id']?.toString());
     if (!mounted || !r.isSuccess) return;
     setState(() {
-      _precio = r.data!['precio'] is Map ? Map<String, dynamic>.from(r.data!['precio'] as Map) : null;
+      final d = r.data!;
+      _precio = d['precio'] is Map ? Map<String, dynamic>.from(d['precio'] as Map) : null;
+      // The nearest agencies that can receive this package.
+      if (d['sugeridas'] is List) {
+        _sugeridas = (d['sugeridas'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      }
+      if (d.containsKey('agenciaRecibe')) _agenciaRecibe = d['agenciaRecibe'] as bool?;
+      if (_agenciaRecibe == false) _eligiendo = true;
       final p = (_precio?['precio'] as num?)?.toDouble();
       if (!_costoEditado && _tipo == 'NACIONAL' && p != null) _costo.text = p.toStringAsFixed(2);
     });
@@ -139,9 +149,9 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
 
   Future<void> _verMas() async {
     final elegida = await Navigator.of(context).push<Map<String, dynamic>>(
-      MaterialPageRoute(builder: (_) => BuscarAgenciaScreen(buscar: widget.buscar, actualId: _agencia?['id']?.toString())),
+      MaterialPageRoute(builder: (_) => BuscarAgenciaScreen(buscar: widget.buscar, actualId: _agencia?['id']?.toString(), paquete: _paquete)),
     );
-    if (elegida != null && mounted) setState(() { _agencia = elegida; _eligiendo = false; _error = null; });
+    if (elegida != null && mounted) setState(() { _elegir(elegida); });
   }
 
   Future<void> _guardar() async {
@@ -150,6 +160,7 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
     final costo = double.tryParse(_costo.text.trim().replaceAll(',', '.'));
     String? err;
     if (_tipo == 'NACIONAL' && _agencia == null) err = 'Elige la agencia de Shalom.';
+    if (_tipo == 'NACIONAL' && _agencia != null && _agenciaRecibe == false) err = _noEntra(_agencia!);
     if (costo == null || costo < 0) err ??= 'Escribe el costo de envío (0 si no se cobra).';
     if (err != null) { setState(() => _error = err); return; }
     setState(() { _guardando = true; _error = null; });
@@ -176,6 +187,25 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
         decoration: InputDecoration(labelText: etiqueta, hintText: hint, prefixText: prefijo),
       );
 
+  void _elegir(Map<String, dynamic> a) {
+    _agencia = a;
+    _agenciaRecibe = a['recibe'] as bool?;
+    _eligiendo = false;
+    _error = null;
+  }
+
+  String _noEntra(Map<String, dynamic> a) {
+    final hasta = (a['recibeHasta'] ?? '').toString();
+    return '${a['nombre']} recibe ${hasta.isNotEmpty ? hasta : 'paquetes más pequeños'}: el paquete no entra. Elige otra agencia.';
+  }
+
+  /// What the agency receives, as plain information.
+  Widget? _lineaRecibe(Map<String, dynamic> a) {
+    final hasta = (a['recibeHasta'] ?? '').toString();
+    if (hasta.isEmpty) return null;
+    return Text('Recibe $hasta', style: FincasText.caption);
+  }
+
   Widget _filaAgencia(Map<String, dynamic> a) {
     final elegida = _agencia?['id'] == a['id'];
     final dist = (a['distanciaKm'] as num?)?.toDouble();
@@ -189,7 +219,7 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: _guardando ? null : () => setState(() { _agencia = a; _eligiendo = false; _error = null; }),
+          onTap: _guardando ? null : () => setState(() => _elegir(a)),
           child: Padding(
             padding: const EdgeInsets.all(FincasSpacing.m),
             child: Row(
@@ -207,6 +237,9 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
                           style: FincasText.caption),
                       if ((a['direccion'] ?? '').toString().isNotEmpty)
                         Text(a['direccion'].toString(), style: FincasText.caption, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      if (_lineaRecibe(a) != null) _lineaRecibe(a)!,
+                      if (elegida && _agenciaRecibe == false)
+                        Text(_noEntra(a), style: FincasText.caption.copyWith(color: FincasColors.warning)),
                     ],
                   ),
                 ),
@@ -244,6 +277,7 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
                 if ((a['direccion'] ?? '').toString().isNotEmpty)
                   Text(a['direccion'].toString(), style: FincasText.caption, maxLines: 3, overflow: TextOverflow.ellipsis),
                 if ((a['horario'] ?? '').toString().isNotEmpty) Text(a['horario'].toString(), style: FincasText.caption),
+                if (_lineaRecibe(a) != null) _lineaRecibe(a)!,
               ],
             ),
           ),
@@ -403,9 +437,11 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
 
 /// Ver más agencias: search by name, district or city; 20 at a time while scrolling.
 class BuscarAgenciaScreen extends StatefulWidget {
-  const BuscarAgenciaScreen({super.key, this.buscar, this.actualId});
+  const BuscarAgenciaScreen({super.key, this.buscar, this.actualId, this.paquete = const {}});
   final Future<ApiResponse<Map<String, dynamic>>> Function(String q, {int pagina})? buscar;
   final String? actualId;
+  // The package: agencies too small for it are not listed.
+  final Map<String, double?> paquete;
 
   @override
   State<BuscarAgenciaScreen> createState() => _BuscarAgenciaScreenState();
@@ -448,7 +484,9 @@ class _BuscarAgenciaScreenState extends State<BuscarAgenciaScreen> {
     if (_cargando || !_hayMas) return;
     final consulta = _consulta;
     setState(() => _cargando = true);
-    final r = await (widget.buscar ?? ApiService.buscarAgenciasShalom)(_q.text.trim(), pagina: _pagina + 1);
+    final r = widget.buscar != null
+        ? await widget.buscar!(_q.text.trim(), pagina: _pagina + 1)
+        : await ApiService.buscarAgenciasShalom(_q.text.trim(), pagina: _pagina + 1, paquete: widget.paquete);
     if (!mounted || consulta != _consulta) return;
     setState(() {
       _cargando = false;

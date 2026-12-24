@@ -1117,9 +1117,10 @@ class ApiService {
         'No se pudo cargar la entrega');
 
   /// Precio de Shalom para el paquete escrito.
-  static Future<ApiResponse<Map<String, dynamic>>> cotizarEntrega(String pedidoId, Map<String, double?> paquete) => _entregaJson(
+  /// Price for the package, the nearest agencies that can receive it, and whether the chosen agency receives it.
+  static Future<ApiResponse<Map<String, dynamic>>> cotizarEntrega(String pedidoId, Map<String, double?> paquete, {String? agenciaId}) => _entregaJson(
         http.post(Uri.parse('$baseUrl/api/pedidos/$businessId/${Uri.encodeComponent(pedidoId)}/entrega/cotizar'),
-            headers: headers, body: jsonEncode(paquete)),
+            headers: headers, body: jsonEncode({...paquete, if (agenciaId != null) 'agenciaId': agenciaId})),
         'No se pudo calcular el precio');
 
   static Future<ApiResponse<Map<String, dynamic>>> guardarEntrega({
@@ -1136,8 +1137,15 @@ class ApiService {
           'No se guardó la entrega');
 
   /// Buscar agencias de Shalom, 20 por página.
-  static Future<ApiResponse<Map<String, dynamic>>> buscarAgenciasShalom(String q, {int pagina = 1}) => _entregaJson(
-        http.get(Uri.parse('$baseUrl/api/shalom/agencias?q=${Uri.encodeQueryComponent(q)}&pagina=$pagina'), headers: headers),
+  /// With the package, the server leaves out agencies too small for it.
+  static Future<ApiResponse<Map<String, dynamic>>> buscarAgenciasShalom(String q, {int pagina = 1, Map<String, double?> paquete = const {}}) => _entregaJson(
+        http.get(
+            Uri.parse('$baseUrl/api/shalom/agencias').replace(queryParameters: {
+              'q': q,
+              'pagina': '$pagina',
+              for (final e in paquete.entries) if (e.value != null) e.key: '${e.value}',
+            }),
+            headers: headers),
         'No se pudieron cargar las agencias');
 
   // ==================== UPLOAD A SUPABASE STORAGE ====================

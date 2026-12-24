@@ -22,7 +22,7 @@ class _H {
   int cotizaciones = 0;
 }
 
-Future<_H> _pump(WidgetTester t, Map<String, dynamic> datos, {String? errorGuardar}) async {
+Future<_H> _pump(WidgetTester t, Map<String, dynamic> datos, {String? errorGuardar, Map<String, dynamic>? cotizacion}) async {
   final h = _H();
   t.view.physicalSize = const Size(400 * 3, 2400 * 3);
   t.view.devicePixelRatio = 3;
@@ -38,9 +38,9 @@ Future<_H> _pump(WidgetTester t, Map<String, dynamic> datos, {String? errorGuard
                 builder: (_) => EditarEntregaScreen(
                   pedidoId: 'ORD-1',
                   cargar: (_) async => ApiResponse.success(datos),
-                  cotizar: (_, p) async {
+                  cotizar: (_, p, {agenciaId}) async {
                     h.cotizaciones++;
-                    return ApiResponse.success({'precio': {'precio': 74, 'talla': 'Otra medida', 'dias': 3}});
+                    return ApiResponse.success(cotizacion ?? {'precio': {'precio': 74, 'talla': 'Otra medida', 'dias': 3}});
                   },
                   guardar: ({required pedidoId, required tipo, agenciaId, required costoEnvio, paquete = const {}}) async {
                     h.guardado = {'tipo': tipo, 'agenciaId': agenciaId, 'costoEnvio': costoEnvio, ...paquete};
@@ -150,5 +150,40 @@ void main() {
     await t.tap(find.text('Guardar entrega'));
     await t.pumpAndSettle();
     expect(h.guardado!['agenciaId'], 'a1');
+  });
+
+  testWidgets('a big box: the saved Micro agency warns, the list shows only agencies that receive it, saving waits', (t) async {
+    final h = await _pump(
+      t,
+      _datos(tipo: 'NACIONAL', costo: 20, agencia: {
+        'id': 'a9', 'nombre': 'Agencia Micro', 'distrito': 'Breña', 'departamento': 'Lima',
+        'recibeHasta': 'hasta 25 kg / 0.12 m³', 'recibe': true,
+      }),
+      cotizacion: {
+        'precio': {'precio': 169, 'talla': 'Otra medida', 'dias': 1},
+        'agenciaRecibe': false,
+        'sugeridas': [
+          {'id': 'a5', 'nombre': 'Agencia Grande', 'distrito': 'Lima', 'departamento': 'Lima', 'recibeHasta': 'hasta 200 kg / 3 m³', 'recibe': true, 'distanciaKm': 2.1},
+        ],
+      },
+    );
+    expect(find.text('Recibe hasta 25 kg / 0.12 m³'), findsOneWidget);
+    for (final c in ['Largo', 'Ancho', 'Alto']) {
+      await t.enterText(campo(c), '90');
+    }
+    await t.pump(const Duration(milliseconds: 700));
+    await t.pumpAndSettle();
+    expect(find.textContaining('el paquete no entra'), findsOneWidget);
+    expect(find.text('Agencia Grande'), findsOneWidget);
+    expect(find.text('Agencia Uno'), findsNothing);
+    await t.tap(find.text('Guardar entrega'));
+    await t.pumpAndSettle();
+    expect(h.guardado, isNull);
+    expect(find.textContaining('el paquete no entra'), findsNWidgets(2));
+    await t.tap(find.text('Agencia Grande'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Guardar entrega'));
+    await t.pumpAndSettle();
+    expect(h.guardado!['agenciaId'], 'a5');
   });
 }
