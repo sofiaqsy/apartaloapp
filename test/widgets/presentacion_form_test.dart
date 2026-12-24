@@ -270,8 +270,8 @@ void main() {
       await t.enterText(campo('Contenido'), '15');
       await t.enterText(campo('Precio público'), '40');
       await t.enterText(campo('Peso (kg)'), '1,2');
-      await t.enterText(campo('Largo (cm)'), '20');
-      await t.enterText(campo('Alto (cm)'), '40');
+      await t.enterText(campo('Largo'), '20');
+      await t.enterText(campo('Alto'), '40');
       await t.tap(find.text('Crear presentación'));
       await t.pumpAndSettle();
       expect(h.datos!.paquete, {'pesoKg': 1.2, 'cajaLargo': 20.0, 'cajaAncho': null, 'cajaAlto': 40.0});
