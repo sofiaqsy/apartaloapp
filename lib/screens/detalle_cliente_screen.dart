@@ -748,47 +748,7 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
             ),
           )).toList(),
         ),
-        const SizedBox(height: 12),
-        GestureDetector(
-          onTap: () => setState(() { _esInterno = !_esInterno; _hasChanges = true; }),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: _esInterno ? Colors.blueGrey.shade50 : Colors.grey.shade50,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: _esInterno ? Colors.blueGrey.shade300 : Colors.grey.shade200,
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.business_center,
-                    size: 18,
-                    color: _esInterno ? Colors.blueGrey.shade600 : Colors.grey.shade400),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Cliente Interno',
-                          style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: _esInterno ? Colors.blueGrey.shade700 : Colors.grey.shade600)),
-                      Text('Sus pedidos no generan cobro (consumo propio)',
-                          style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
-                    ],
-                  ),
-                ),
-                Switch(
-                  value: _esInterno,
-                  onChanged: (v) => setState(() { _esInterno = v; _hasChanges = true; }),
-                  activeColor: Colors.blueGrey.shade600,
-                ),
-              ],
-            ),
-          ),
-        ),
+        // Cliente Interno is no longer asked here (General Manager, 24 Dec 2026); a client already marked keeps its mark.
       ],
     );
   }
@@ -962,7 +922,12 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
               selected: _tipoEnvio == 'NACIONAL',
               selectedColor: Colors.purple,
               backgroundColor: Colors.purple.withOpacity(0.1),
-              onSelected: (_) => setState(() { _tipoEnvio = _tipoEnvio == 'NACIONAL' ? '' : 'NACIONAL'; _hasChanges = true; }),
+              onSelected: (_) => setState(() {
+                _tipoEnvio = _tipoEnvio == 'NACIONAL' ? '' : 'NACIONAL';
+                // Nacional goes by Shalom unless another courier is written (General Manager, 24 Dec 2026).
+                if (_tipoEnvio == 'NACIONAL' && _empresaEnvioController.text.trim().isEmpty) _empresaEnvioController.text = 'Shalom';
+                _hasChanges = true;
+              }),
             ),
             ChoiceChip(
               label: Text('SEDE', style: TextStyle(fontSize: 12, color: _tipoEnvio == 'SEDE' ? Colors.white : Colors.teal)),
@@ -987,7 +952,7 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
 
         // ── NACIONAL: datos de courier ──
         if (_tipoEnvio == 'NACIONAL') ...[
-          _buildCampo(label: 'Empresa courier', controller: _empresaEnvioController, hint: 'Shalom, Olva, Serpost…', icon: Icons.business),
+          _buildCampo(label: 'Empresa courier', controller: _empresaEnvioController, hint: 'Shalom', icon: Icons.business),
           _buildCampo(label: 'Local/Agencia', controller: _localEnvioController, hint: 'Lima Centro', icon: Icons.storefront),
           _buildCampo(label: 'Dirección de agencia', controller: _direccionEnvioController, hint: 'Av. Grau 123', icon: Icons.place),
           Row(
