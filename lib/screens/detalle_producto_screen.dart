@@ -37,6 +37,7 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
   bool _infoDirty = false; // cambios sin guardar en "Información general"
   bool _ajustesDirty = false; // cambios sin guardar en los ajustes de presentaciones
   bool _stockManual = false; // el stock de cada presentación se escribe a mano
+  bool _tuesta = true; // false: a business that does not roast (24 Dec 2026), no Lotes, Tuestes, kg or Molienda
   String _simboloMoneda = 'S/'; // símbolo de la moneda del producto
   String? _presentacionAbiertaId; // la presentación cuyo formulario está abierto
   bool _primeraPresentacionAbierta = false; // la primera se abre sola una vez, al cargar
@@ -601,7 +602,7 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
                   },
                 ),
             ],
-            bottom: const TabBar(
+            bottom: !_tuesta ? null : const TabBar(
               indicatorColor: Colors.white,
               indicatorWeight: 3,
               labelColor: Colors.white,
@@ -620,7 +621,9 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
               Expanded(
                 child: _isLoading
                     ? const Center(child: CircularProgressIndicator())
-                    : TabBarView(
+                    : !_tuesta
+                        ? _buildPresentacionesTab()
+                        : TabBarView(
                         children: [
                           _buildPresentacionesTab(),
                           _buildLotesTab(),
@@ -684,12 +687,14 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
+                  if (_tuesta) ...[
                   const SizedBox(height: 8),
                   Row(children: [
                     _inventoryChip(Icons.eco_outlined, 'Verde', _fmtKg(greenTotal), Colors.green.shade400),
                     const SizedBox(width: 8),
                     _inventoryChip(Icons.local_fire_department_outlined, 'Tostado', _fmtKg(roastedTotal), Colors.orange.shade400),
                   ]),
+                  ],
                 ],
               ),
             ),
@@ -1175,8 +1180,8 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
                 ProductoPresentacionesAjustes(
                   productId: widget.producto['codigo']?.toString() ?? '',
                   onAjustes: (a) {
-                    if (mounted && (a.stockManual != _stockManual || a.simboloMoneda != _simboloMoneda)) {
-                      setState(() { _stockManual = a.stockManual; _simboloMoneda = a.simboloMoneda; });
+                    if (mounted && (a.stockManual != _stockManual || a.simboloMoneda != _simboloMoneda || a.tuestaCafe != _tuesta)) {
+                      setState(() { _stockManual = a.stockManual; _simboloMoneda = a.simboloMoneda; _tuesta = a.tuestaCafe; });
                     }
                   },
                   onDirtyChanged: (sucio) {
@@ -1198,7 +1203,8 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
                         key: ValueKey('presentacion-${p.id}'),
                         presentacion: p,
                         simboloMoneda: _simboloMoneda,
-                        stockManual: _stockManual,
+                        stockManual: _stockManual || !_tuesta,
+                        mostrarMolienda: _tuesta,
                         abierta: p.id == _presentacionAbiertaId,
                         onAlternar: () => setState(() => _presentacionAbiertaId = p.id == _presentacionAbiertaId ? null : p.id),
                         onEliminar: () => _eliminarPresentacion(p),
@@ -1208,7 +1214,8 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
                             PresentacionForm(
                               key: ValueKey('form-${p.id}'),
                               presentacion: p,
-                              stockManual: _stockManual,
+                              stockManual: _stockManual || !_tuesta,
+                              mostrarMolienda: _tuesta,
                               simboloMoneda: _simboloMoneda,
                               onGuardar: (d) => _guardarPresentacion(d, existente: p),
                             ),
@@ -1233,7 +1240,8 @@ class _DetalleProductoScreenState extends State<DetalleProductoScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         PresentacionForm(
-                          stockManual: _stockManual,
+                          stockManual: _stockManual || !_tuesta,
+                          mostrarMolienda: _tuesta,
                           simboloMoneda: _simboloMoneda,
                           onCancelar: () => setState(() => _nuevaPresentacionAbierta = false),
                           onGuardar: (d) async {

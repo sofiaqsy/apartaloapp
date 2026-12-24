@@ -1973,7 +1973,9 @@ class Presentacion {
       final kg = c / 1000;
       return '${kg % 1 == 0 ? kg.toInt() : kg}kg';
     }
-    return '${c % 1 == 0 ? contenido.toInt() : contenido}$unidad';
+    // A word unit gets a space ("1 unidad", "2 días"); g, kg and ml stay together ("250g").
+    final espacio = unidad.length > 2 ? ' ' : '';
+    return '${c % 1 == 0 ? contenido.toInt() : contenido}$espacio$unidad';
   }
 }
 

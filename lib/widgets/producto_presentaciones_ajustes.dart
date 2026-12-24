@@ -9,7 +9,9 @@ import 'producto_info_general.dart' show CargarInfo, GuardarInfo;
 class AjustesPresentaciones {
   final bool stockManual;
   final String simboloMoneda;
-  const AjustesPresentaciones({required this.stockManual, required this.simboloMoneda});
+  /// false for a business that does not roast (24 Dec 2026): the screen hides Lotes, Tuestes, kg and Molienda.
+  final bool tuestaCafe;
+  const AjustesPresentaciones({required this.stockManual, required this.simboloMoneda, this.tuestaCafe = true});
 }
 
 /// Stock manual, lote verde a vender y moneda. Va dentro de la sección "Presentaciones" (sin tarjeta propia).
@@ -83,7 +85,7 @@ class _ProductoPresentacionesAjustesState extends State<ProductoPresentacionesAj
     return m.isEmpty ? 'S/' : m.first.simbolo.replaceAll(RegExp(r'\.$'), '');
   }
 
-  void _avisarAjustes() => widget.onAjustes?.call(AjustesPresentaciones(stockManual: _stockManual, simboloMoneda: _simbolo));
+  void _avisarAjustes() => widget.onAjustes?.call(AjustesPresentaciones(stockManual: _stockManual, simboloMoneda: _simbolo, tuestaCafe: _catalogos.tuestaCafe));
 
   Map<String, dynamic> _cambios() {
     final i = _inicial;
@@ -152,18 +154,22 @@ class _ProductoPresentacionesAjustesState extends State<ProductoPresentacionesAj
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SwitchListTile(
+        // A business that does not roast always types its stock: no switch (24 Dec 2026).
+        if (tuesta) SwitchListTile(
           value: _stockManual,
           onChanged: _guardando ? null : (v) => _cambiar(() => _stockManual = v),
           contentPadding: EdgeInsets.zero,
           title: const Text('Stock manual', style: FincasText.label),
-          subtitle: Text(
-            tuesta
-                ? 'Este café no se asigna desde tuestes: ingresa el stock de cada presentación a mano y se descuenta al vender.'
-                : 'Escribe cuántas unidades tienes de cada presentación. Se descuenta al vender.',
+          subtitle: const Text(
+            'Este café no se asigna desde tuestes: ingresa el stock de cada presentación a mano y se descuenta al vender.',
             style: FincasText.caption,
           ),
         ),
+        if (!tuesta)
+          const Padding(
+            padding: EdgeInsets.only(bottom: FincasSpacing.m),
+            child: Text('Escribe cuántas unidades tienes de cada presentación. Se descuenta al vender.', style: FincasText.caption),
+          ),
         if (!_stockManual && tuesta)
           const Padding(
             padding: EdgeInsets.only(top: FincasSpacing.s, bottom: FincasSpacing.m),

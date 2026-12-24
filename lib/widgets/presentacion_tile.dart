@@ -19,6 +19,7 @@ class PresentacionTile extends StatelessWidget {
     this.formulario,
     this.simboloMoneda = 'S/',
     this.stockManual = false,
+    this.mostrarMolienda = true,
   });
 
   final Presentacion presentacion;
@@ -30,6 +31,7 @@ class PresentacionTile extends StatelessWidget {
   final Widget? formulario;
   final String simboloMoneda;
   final bool stockManual;
+  final bool mostrarMolienda;
 
   static const _molienda = {'ground': 'Molido', 'whole': 'Grano', 'green': 'Verde'};
 
@@ -41,7 +43,7 @@ class PresentacionTile extends StatelessWidget {
     final detalles = <String>[
       if (p.precioB2b != null) 'B2B $simboloMoneda ${p.precioB2b!.toStringAsFixed(2)}',
       if (p.pedidoMinimo > 1) 'Pedido mínimo ${p.pedidoMinimo}',
-      if (molienda.isNotEmpty) molienda,
+      if (mostrarMolienda && molienda.isNotEmpty) molienda,
     ];
 
     final largeText = MediaQuery.textScalerOf(context).scale(16) / 16 > 1.3;

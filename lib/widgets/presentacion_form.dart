@@ -40,10 +40,13 @@ class PresentacionForm extends StatefulWidget {
     this.stockManual = false,
     this.simboloMoneda = 'S/',
     this.onCancelar,
+    this.mostrarMolienda = true,
   });
 
   final Presentacion? presentacion;
   final bool stockManual;
+  /// false for a business that does not roast (24 Dec 2026): no Molienda.
+  final bool mostrarMolienda;
   final String simboloMoneda;
   final Future<String?> Function(PresentacionDatos datos) onGuardar;
   final VoidCallback? onCancelar;
@@ -224,6 +227,7 @@ class _PresentacionFormState extends State<PresentacionForm> {
           const SizedBox(height: FincasSpacing.field),
           _campo('Stock', _stock, hint: '0'),
         ],
+        if (widget.mostrarMolienda) ...[
         const SizedBox(height: FincasSpacing.l),
         const Text('Molienda disponible', style: FincasText.label),
         const Text('Marca todas las que ofreces', style: FincasText.caption),
@@ -248,6 +252,7 @@ class _PresentacionFormState extends State<PresentacionForm> {
               ),
           ],
         ),
+        ],
         const SizedBox(height: FincasSpacing.s),
         SwitchListTile(
           value: _predeterminada,

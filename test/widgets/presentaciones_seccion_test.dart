@@ -362,6 +362,18 @@ void main() {
     expect(find.textContaining('café'), findsNothing);
     expect(find.textContaining('Lote verde'), findsNothing);
     expect(find.text('Stock automático'), findsNothing);
+    expect(find.text('Stock manual'), findsNothing);
+  });
+
+  testWidgets('sin tueste: el formulario y la tarjeta no muestran Molienda (24 Dec 2026)', (t) async {
+    await t.pumpWidget(MaterialApp(theme: FincasTheme.light(), home: Scaffold(body: SingleChildScrollView(
+        child: PresentacionForm(stockManual: true, mostrarMolienda: false, onGuardar: (_) async => null)))));
+    await t.pumpAndSettle();
+    expect(find.text('Molienda disponible'), findsNothing);
+    expect(find.text('Stock'), findsOneWidget);
+    await t.pumpWidget(MaterialApp(theme: FincasTheme.light(), home: Scaffold(body: PresentacionTile(
+        presentacion: _pres(molienda: ['green']), mostrarMolienda: false, onAlternar: () {}, onEliminar: () {}))));
+    expect(find.textContaining('Verde'), findsNothing);
   });
 }
 
