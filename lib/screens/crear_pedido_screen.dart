@@ -42,6 +42,26 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
   double _costoDelivery = 0;
   late TextEditingController _deliveryController;
 
+  // Datos de envío of this pedido (General Manager, 24 Dec 2026): Nacional goes by Shalom unless another courier is written.
+  String _tipoEnvio = '';
+  final _courierController = TextEditingController();
+  final _agenciaController = TextEditingController();
+
+  void _elegirTipoEnvio(String tipo) {
+    setState(() {
+      _tipoEnvio = _tipoEnvio == tipo ? '' : tipo;
+      if (_tipoEnvio == 'NACIONAL' && _courierController.text.trim().isEmpty) _courierController.text = 'Shalom';
+    });
+  }
+
+  void _tipoEnvioDelCliente(Map<String, dynamic> c) {
+    final t = (c['tipoEnvio'] ?? '').toString().trim().toUpperCase();
+    _tipoEnvio = const ['LOCAL', 'NACIONAL', 'SEDE'].contains(t) ? t : '';
+    _courierController.text = (c['empresaEnvio'] ?? '').toString().trim();
+    _agenciaController.text = (c['localEnvio'] ?? '').toString().trim();
+    if (_tipoEnvio == 'NACIONAL' && _courierController.text.isEmpty) _courierController.text = 'Shalom';
+  }
+
   // Tab controller para móvil
   late TabController _tabController;
 
@@ -90,6 +110,7 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
 
   void _initDatosCliente() {
     if (widget.cliente != null) _clienteSeleccionado = widget.cliente;
+    _tipoEnvioDelCliente(widget.cliente ?? {});
     final c = widget.cliente ?? {};
     
     // Nombre del cliente: prioridad nombreNegocio > nombreResponsable > nombre
@@ -707,7 +728,7 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
 
     final c = _clienteSeleccionado ?? widget.cliente ?? {};
     String _s(dynamic v) => (v ?? '').toString().trim();
-    final tipoEnvio = _s(c['tipoEnvio']).toUpperCase();
+    final tipoEnvio = _tipoEnvio;
     final telefono  = _s(c['telefono']);
 
     // Ciudad y departamento según tipo de envío
@@ -723,7 +744,8 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
     }
 
     // Empresa courier → col N del spreadsheet (empresaEnvio)
-    final empresaEnvio = tipoEnvio == 'NACIONAL' ? _s(c['empresaEnvio']) : null;
+    final empresaEnvio = tipoEnvio == 'NACIONAL' ? _courierController.text.trim() : null;
+    final agenciaEnvio = tipoEnvio == 'NACIONAL' ? _agenciaController.text.trim() : null;
 
     final esInterno = c['esInterno'] == true || c['esInterno'] == 'true';
 
@@ -740,6 +762,7 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
       observaciones: _observacionesController.text.trim(),
       tipoEnvio: tipoEnvio.isNotEmpty ? tipoEnvio : null,
       empresaEnvio: (empresaEnvio != null && empresaEnvio.isNotEmpty) ? empresaEnvio : null,
+      agenciaEnvio: (agenciaEnvio != null && agenciaEnvio.isNotEmpty) ? agenciaEnvio : null,
       estadoPago: esInterno ? 'NO_APLICA' : null,
       notificarCliente: _notificarCliente,
     );
@@ -1071,6 +1094,7 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
     _whatsappController.text = (cliente['whatsapp'] ?? '').toString();
     _direccionController.text = _construirDireccionEnvio(cliente);
     _autocompletarObservaciones(cliente);
+    setState(() => _tipoEnvioDelCliente(cliente));
     // Cargar precios personalizados si tiene id
     final clienteId = (cliente['id'] ?? '').toString();
     if (clienteId.isNotEmpty) {
@@ -1425,6 +1449,7 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
           _buildCarritoHeader(),
           // Items
           Expanded(child: _buildCarritoItems()),
+          _buildEnvioPedido(),
           // Delivery
           _buildDeliveryRow(),
           // Observaciones
@@ -1447,6 +1472,7 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
       child: Column(
         children: [
           Expanded(child: _buildCarritoItems()),
+          _buildEnvioPedido(),
           _buildDeliveryRow(),
           _buildObservaciones(),
         ],
@@ -1666,6 +1692,45 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
     );
   }
 
+  /// Datos de envío of the pedido: three chips, and for Nacional the courier (Shalom) and the destination agency.
+  Widget _buildEnvioPedido() {
+    Widget chip(String tipo, Color color) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ChoiceChip(
+            label: Text(tipo, style: TextStyle(fontSize: 12, color: _tipoEnvio == tipo ? Colors.white : color)),
+            selected: _tipoEnvio == tipo,
+            selectedColor: color,
+            onSelected: (_) => _elegirTipoEnvio(tipo),
+          ),
+        );
+    InputDecoration deco(String label, String hint) => InputDecoration(
+          labelText: label,
+          hintText: hint,
+          isDense: true,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Envío', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Colors.grey.shade700)),
+          const SizedBox(height: 4),
+          Wrap(children: [chip('LOCAL', Colors.blue), chip('NACIONAL', Colors.purple), chip('SEDE', Colors.teal)]),
+          if (_tipoEnvio == 'NACIONAL') ...[
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: TextField(controller: _courierController, style: const TextStyle(fontSize: 13), decoration: deco('Courier', 'Shalom'))),
+              const SizedBox(width: 16),
+              Expanded(child: TextField(controller: _agenciaController, style: const TextStyle(fontSize: 13), decoration: deco('Agencia de destino', 'Huancayo Centro'))),
+            ]),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildDeliveryRow() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
@@ -1857,6 +1922,8 @@ class _CrearPedidoScreenState extends State<CrearPedidoScreen> with SingleTicker
     _clienteController.dispose();
     _whatsappController.dispose();
     _direccionController.dispose();
+    _courierController.dispose();
+    _agenciaController.dispose();
     _observacionesController.dispose();
     _deliveryController.dispose();
     super.dispose();

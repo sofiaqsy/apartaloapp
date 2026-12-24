@@ -852,6 +852,7 @@ class ApiService {
     String? observaciones,
     String? tipoEnvio,
     String? empresaEnvio,  // nombre courier (Shalom, Olva…) → col N
+    String? agenciaEnvio,  // agencia de destino del courier
     String? estado,
     String? estadoPago,
     String? origen,
@@ -874,6 +875,7 @@ class ApiService {
           if (observaciones != null) 'observaciones': observaciones,
           if (tipoEnvio != null) 'tipoEnvio': tipoEnvio,
           if (empresaEnvio != null) 'empresaEnvio': empresaEnvio,
+          if (agenciaEnvio != null) 'agenciaEnvio': agenciaEnvio,
           if (estado != null) 'estado': estado,
           if (estadoPago != null) 'estadoPago': estadoPago,
           if (origen != null) 'origen': origen,

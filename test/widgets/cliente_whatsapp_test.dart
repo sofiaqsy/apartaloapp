@@ -53,33 +53,18 @@ void main() {
     expect(enviado?['whatsapp'], '51999888777');
   });
 
-  testWidgets('sin Cliente Interno; Nacional pone Shalom y lo envía', (t) async {
+  testWidgets('sin Cliente Interno ni Datos de Envío: el cliente guarda solo sus direcciones', (t) async {
     t.view.physicalSize = const Size(1170, 4000);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
     dotenv.testLoad(fileInput: 'API_BASE_URL=https://api.test\nBUSINESS_ID=BIZ-002');
     SharedPreferences.setMockInitialValues({});
-    Map<String, dynamic>? enviado;
     await http.runWithClient(() async {
       await t.pumpWidget(const MaterialApp(home: DetalleClienteScreen()));
       await t.pumpAndSettle();
-      expect(find.text('Cliente Interno'), findsNothing);
-      final campos = find.byType(TextFormField);
-      await t.enterText(campos.at(0), '999888777');
-      await t.enterText(campos.at(1), 'Café Cirilo');
-      await t.ensureVisible(find.text('NACIONAL'));
-      await t.tap(find.text('NACIONAL'));
-      await t.pumpAndSettle();
-      expect(t.widgetList<TextFormField>(find.byType(TextFormField)).where((f) => f.controller?.text == 'Shalom').length, 1);
-      FocusManager.instance.primaryFocus?.unfocus();
-      await t.pumpAndSettle();
-      await t.tap(find.byType(FloatingActionButton));
-      await t.pump(const Duration(seconds: 1));
-    }, () => MockClient((req) async {
-      if (req.method == 'POST') enviado = jsonDecode(req.body) as Map<String, dynamic>;
-      return http.Response(jsonEncode({'success': true, 'cliente': {'id': 'c1'}}), 201);
-    }));
-    expect(enviado?['tipoEnvio'], 'NACIONAL');
-    expect(enviado?['empresaEnvio'], 'Shalom');
+    }, () => MockClient((req) async => http.Response('{}', 200)));
+    expect(find.text('Cliente Interno'), findsNothing);
+    expect(find.text('Datos de Envío'), findsNothing);
+    expect(find.text('NACIONAL'), findsNothing);
   });
 }

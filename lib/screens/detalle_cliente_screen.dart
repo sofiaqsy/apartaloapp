@@ -483,7 +483,7 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
                                   _buildSeccionDirecciones(),
                                   const SizedBox(height: 16),
                                 ],
-                                _buildSeccionEnvio(),
+                                // Datos de Envío belong to each pedido, not to the client (General Manager, 24 Dec 2026).
                                 if (!_esNuevo && !_esInvitado) ...[
                                   const SizedBox(height: 16),
                                   _buildSeccionPedidos(),
