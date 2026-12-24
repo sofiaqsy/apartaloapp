@@ -52,7 +52,7 @@ class DetallePedidoSheet extends StatefulWidget {
     String? businessName,
   }) =>
       Navigator.of(context).push(CupertinoPageRoute<void>(
-        builder: (_) => DetallePedidoSheet(pedido: pedido, onActualizado: onActualizado, businessName: businessName),
+        builder: (_) => DetallePedidoSheet(pedido: Map<String, dynamic>.from(pedido), onActualizado: onActualizado, businessName: businessName),
       ));
 
   @override
@@ -227,12 +227,13 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
     setState(() => _actualizando = false);
 
     if (result.isSuccess) {
+      // The detail stays open and shows the new state (GM, 24 Dec 2026); the list refreshes behind it.
+      if (mounted) setState(() => widget.pedido['estado'] = nuevoEstado);
       widget.onActualizado();
       if (mounted) {
-        Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Pedido actualizado a $nuevoEstado'),
+            content: Text('Estado del pedido: ${PedidoEstilo.nombreEstado(nuevoEstado)}'),
             backgroundColor: Colors.green,
           ),
         );
