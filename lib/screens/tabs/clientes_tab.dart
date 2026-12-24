@@ -351,8 +351,6 @@ class _ClienteCard extends StatelessWidget {
     final totalComprado = (cliente['totalComprado'] ?? 0).toDouble();
     final totalPedidos = (cliente['totalPedidos'] ?? 0);
     final pedidosActivos = (cliente['pedidosActivos'] ?? 0);
-    final tipoEnvio = cliente['tipoEnvio'] ?? '';
-    final empresaEnvio = cliente['empresaEnvio'] ?? '';
     final estado = cliente['estado'] ?? 'ACTIVO';
 
     String displayName = nombreNegocio.isNotEmpty ? nombreNegocio : nombreResponsable;
@@ -447,23 +445,7 @@ class _ClienteCard extends StatelessWidget {
                         const SizedBox(height: 6),
                         _buildBadge('$pedidosActivos pendiente${pedidosActivos > 1 ? 's' : ''}', Colors.orange),
                       ],
-                      if (!tienePedidos && (tipoEnvio.isNotEmpty || empresaEnvio.isNotEmpty)) ...[
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Icon(Icons.local_shipping, size: 14, color: Colors.blue.shade400),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                '${tipoEnvio.isNotEmpty ? tipoEnvio : ''} ${empresaEnvio.isNotEmpty ? '- $empresaEnvio' : ''}'.trim(),
-                                style: TextStyle(fontSize: 12, color: Colors.blue.shade600),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                      // No shipping type on the client card: Datos de envío belong to each pedido (General Manager, 24 Dec 2026).
                     ],
                   ),
                 ),
