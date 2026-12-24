@@ -57,4 +57,15 @@ void main() {
     ]))));
     expect(find.text('67.5'), findsOneWidget);
   });
+
+  testWidgets('maceta: el nombre sin la maceta y la maceta en la etiqueta (24 Dec 2026)', (t) async {
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: ListaProductosWidget(productos: const [
+      {'nombre': 'anturio escencia – Maceta #15', 'cantidad': 3, 'precio': 40, 'subtotal': 120, 'unit': 'maceta'},
+      {'nombre': 'Blend – 250g', 'cantidad': 1, 'precio': 25, 'subtotal': 25, 'unit': 'g'},
+    ]))));
+    expect(find.text('anturio escencia'), findsOneWidget);
+    expect(find.text('Maceta #15'), findsOneWidget);
+    expect(find.text('maceta'), findsNothing);
+    expect(find.text('Blend – 250g'), findsOneWidget); // coffee stays as before
+  });
 }

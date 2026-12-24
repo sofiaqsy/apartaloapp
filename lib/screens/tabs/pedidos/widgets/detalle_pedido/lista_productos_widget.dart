@@ -129,7 +129,10 @@ class ListaProductosWidget extends StatelessWidget {
 
   Widget _buildGrupoItem(_GrupoProducto grupo) {
     final p          = grupo.data;
-    final nombre     = (p['nombre'] ?? '').toString();
+    final nombreCompleto = (p['nombre'] ?? '').toString();
+    // A pot: the name is saved as "anturio escencia – Maceta #15"; show "anturio escencia" and the pot in the tag (24 Dec 2026).
+    final maceta     = RegExp(r'^(.*\S)\s+[–-]\s+(Maceta #\S+)$').firstMatch(nombreCompleto);
+    final nombre     = maceta?.group(1) ?? nombreCompleto;
     final precio     = grupo.precio;
     final cantidad   = grupo.cantidad;
     final subtotal   = grupo.subtotal;
@@ -245,7 +248,7 @@ class ListaProductosWidget extends StatelessWidget {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      if (showUnit) _chip(unit, Colors.deepOrange),
+                      if (showUnit) _chip(unit == 'maceta' && maceta != null ? maceta.group(2)! : unit, Colors.deepOrange),
                       if (grindLabel != null)
                         _chip(grindLabel, Colors.brown)
                       else
