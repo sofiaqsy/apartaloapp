@@ -346,7 +346,6 @@ class ApiService {
     bool predeterminada = false,
     bool visible = true,
     List<String> molienda = const [],
-    String? altura,
   }) async {
     try {
       final response = await http.post(
@@ -364,7 +363,6 @@ class ApiService {
           'predeterminada': predeterminada,
           'visible': visible,
           'molienda': molienda,
-          if (altura != null) 'altura': altura,
         }),
       ).timeout(const Duration(seconds: 10));
       final data = jsonDecode(response.body);
@@ -389,7 +387,6 @@ class ApiService {
     bool? predeterminada,
     bool? visible,
     List<String>? molienda,
-    String? altura, // '' clears it
   }) async {
     try {
       final body = <String, dynamic>{};
@@ -404,7 +401,6 @@ class ApiService {
       if (predeterminada != null) body['predeterminada'] = predeterminada;
       if (visible != null) body['visible'] = visible;
       if (molienda != null) body['molienda'] = molienda;
-      if (altura != null) body['altura'] = altura;
 
       final response = await http.put(
         Uri.parse('$baseUrl/api/productos/$businessId/$productId/presentaciones/$presentationId'),
@@ -1952,11 +1948,7 @@ class Presentacion {
     required this.molienda,
     this.imageUrl,
     this.fotos = const [],
-    this.altura,
   });
-
-  /// Optional size, for example "35-38 cm" for a plant in Maceta #15 (24 Dec 2026).
-  final String? altura;
 
   factory Presentacion.fromMap(Map<String, dynamic> m) => Presentacion(
         id:            m['id']?.toString() ?? '',
@@ -1973,15 +1965,9 @@ class Presentacion {
         molienda:      (m['molienda'] as List?)?.map((e) => e.toString()).toList() ?? [],
         imageUrl:      (m['imageUrl'] ?? m['image_url']) as String?,
         fotos:         ((m['fotos'] as List?) ?? const []).map((f) => FotoPresentacion.fromMap(Map<String, dynamic>.from(f as Map))).toList(),
-        altura:        (m['altura']?.toString().trim().isEmpty ?? true) ? null : m['altura'].toString().trim(),
       );
 
   String get etiqueta {
-    final base = _etiquetaBase;
-    return altura == null ? base : '$base · $altura';
-  }
-
-  String get _etiquetaBase {
     final c = contenido.toDouble();
     // A pot is named by its number: "Maceta #15" (Anturio Wasi, 24 Dec 2026).
     if (unidad == 'maceta') return 'Maceta #${c % 1 == 0 ? contenido.toInt() : contenido}';
