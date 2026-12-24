@@ -354,6 +354,15 @@ void main() {
       expect(t.takeException(), isNull);
     });
   });
+
+  testWidgets('un negocio que no tuesta (plantas) no ve palabras de café ni el lote verde (24 Dec 2026)', (t) async {
+    const plantas = CatalogosProducto(tuestaCafe: false, monedas: [OpcionMoneda(codigo: 'PEN', nombre: 'Sol peruano', simbolo: 'S/.')]);
+    await _pump(t, info: _info(manual: true), carga: ApiResponse.success(ProductoInfoData(producto: _info(manual: true), catalogos: plantas)));
+    expect(find.text('Escribe cuántas unidades tienes de cada presentación. Se descuenta al vender.'), findsOneWidget);
+    expect(find.textContaining('café'), findsNothing);
+    expect(find.textContaining('Lote verde'), findsNothing);
+    expect(find.text('Stock automático'), findsNothing);
+  });
 }
 
 extension on bool {

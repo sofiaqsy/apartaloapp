@@ -48,6 +48,8 @@ class CatalogosProducto {
   final List<OpcionCatalogo> secados;
   final List<String> notasSugeridas;
   final List<OpcionMoneda> monedas;
+  /// false for a business that does not roast (plants, 24 Dec 2026): no coffee words, stock typed by hand.
+  final bool tuestaCafe;
   final List<LoteVerdeOpcion> lotesVerdes;
 
   const CatalogosProducto({
@@ -59,6 +61,7 @@ class CatalogosProducto {
     this.notasSugeridas = const [],
     this.monedas = const [],
     this.lotesVerdes = const [],
+    this.tuestaCafe = true,
   });
 
   static List<OpcionCatalogo> _opciones(dynamic v) =>
@@ -73,6 +76,7 @@ class CatalogosProducto {
         notasSugeridas: ((m['notasSugeridas'] as List?) ?? const []).map((e) => e.toString()).toList(),
         monedas: ((m['monedas'] as List?) ?? const []).map((e) => OpcionMoneda.fromMap(Map<String, dynamic>.from(e as Map))).toList(),
         lotesVerdes: ((m['lotesVerdes'] as List?) ?? const []).map((e) => LoteVerdeOpcion.fromMap(Map<String, dynamic>.from(e as Map))).toList(),
+        tuestaCafe: m['tuestaCafe'] != false,
       );
 }
 

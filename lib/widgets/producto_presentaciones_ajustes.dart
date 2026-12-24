@@ -144,6 +144,7 @@ class _ProductoPresentacionesAjustesState extends State<ProductoPresentacionesAj
       );
     }
 
+    final tuesta = _catalogos.tuestaCafe;
     final lotes = _catalogos.lotesVerdes;
     final loteExiste = _loteId == null || lotes.any((l) => l.id == _loteId);
     final monedaExiste = _catalogos.monedas.any((m) => m.codigo == _moneda);
@@ -156,12 +157,14 @@ class _ProductoPresentacionesAjustesState extends State<ProductoPresentacionesAj
           onChanged: _guardando ? null : (v) => _cambiar(() => _stockManual = v),
           contentPadding: EdgeInsets.zero,
           title: const Text('Stock manual', style: FincasText.label),
-          subtitle: const Text(
-            'Este café no se asigna desde tuestes: ingresa el stock de cada presentación a mano y se descuenta al vender.',
+          subtitle: Text(
+            tuesta
+                ? 'Este café no se asigna desde tuestes: ingresa el stock de cada presentación a mano y se descuenta al vender.'
+                : 'Escribe cuántas unidades tienes de cada presentación. Se descuenta al vender.',
             style: FincasText.caption,
           ),
         ),
-        if (!_stockManual)
+        if (!_stockManual && tuesta)
           const Padding(
             padding: EdgeInsets.only(top: FincasSpacing.s, bottom: FincasSpacing.m),
             child: _CajaInfo(
@@ -170,7 +173,7 @@ class _ProductoPresentacionesAjustesState extends State<ProductoPresentacionesAj
                   'El verde sale 1:1 del lote verde que elijas abajo.',
             ),
           ),
-        Padding(
+        if (tuesta) Padding(
           padding: const EdgeInsets.only(bottom: FincasSpacing.xs),
           child: DropdownButtonFormField<String?>(
             key: ValueKey('lote-${loteExiste ? _loteId : null}'),
@@ -184,7 +187,7 @@ class _ProductoPresentacionesAjustesState extends State<ProductoPresentacionesAj
             onChanged: _guardando ? null : (v) => _cambiar(() => _loteId = v),
           ),
         ),
-        const Padding(
+        if (tuesta) const Padding(
           padding: EdgeInsets.only(bottom: FincasSpacing.m),
           child: Text('Las presentaciones marcadas como Verde descontarán 1:1 de este lote al vender.', style: FincasText.caption),
         ),
