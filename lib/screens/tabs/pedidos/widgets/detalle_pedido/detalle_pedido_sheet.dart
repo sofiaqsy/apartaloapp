@@ -1200,6 +1200,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
         ),
         child: Scaffold(
           backgroundColor: PedidoEstilo.fondo,
+          resizeToAvoidBottomInset: true,
           body: Column(
             children: [
               // Header: nombre, estado, ⋮, X; WhatsApp, PDF, Imprimir; avance y "Ver historial"
@@ -1247,10 +1248,11 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                   ),
                 ),
               ),
-
-              _barraInferior(estado, total, tieneWhatsApp),
             ],
           ),
+          // The bar is the Scaffold's bottom bar, so messages (floating) show above it and never cover
+          // "Marcar como enviado" (GM, 24 Dec 2026).
+          bottomNavigationBar: _barraInferior(estado, total, tieneWhatsApp),
         ),
       ),
     );
