@@ -4,8 +4,8 @@ import 'package:apartalo_app/services/api_service.dart';
 import 'package:apartalo_app/theme/fincas_theme.dart';
 import 'package:apartalo_app/screens/tabs/pedidos/widgets/detalle_pedido/editar_entrega_screen.dart';
 
-Map<String, dynamic> _datos({String tipo = 'LOCAL', double costo = 0, Map<String, dynamic>? precio, List<String> faltaPeso = const []}) => {
-      'actual': {'tipo': tipo, 'courier': '', 'agencia': null, 'costoEnvio': costo, 'paquete': null},
+Map<String, dynamic> _datos({String tipo = 'LOCAL', double costo = 0, Map<String, dynamic>? precio, List<String> faltaPeso = const [], Map<String, dynamic>? agencia}) => {
+      'actual': {'tipo': tipo, 'courier': '', 'agencia': agencia, 'costoEnvio': costo, 'paquete': null},
       'destino': {'distrito': 'Lima', 'ciudad': 'Lima', 'departamento': 'Lima'},
       'estimado': {'pesoKg': 3.6, 'faltaPeso': faltaPeso},
       'paquete': {'pesoKg': 3.6, 'caja': {'largo': 20, 'ancho': 20, 'alto': 120}},
@@ -108,6 +108,10 @@ void main() {
 
   testWidgets('says which products have no weight, and a destination without price', (t) async {
     await _pump(t, _datos(tipo: 'NACIONAL', faltaPeso: ['Café – 250g'], precio: {'precio': null, 'motivo': 'Precio de Shalom a Cusco sin revisar'}));
+    // a weight is already written, so no warning; clearing it shows which product has none
+    expect(find.textContaining('Falta el peso de'), findsNothing);
+    await t.enterText(campo('Peso (kg)'), '');
+    await t.pump();
     expect(find.textContaining('Falta el peso de: Café – 250g'), findsOneWidget);
     expect(find.textContaining('Cusco sin revisar'), findsOneWidget);
   });
@@ -126,5 +130,25 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('No se guardó: sin señal'), findsOneWidget);
     expect(h.resultado, 'no');
+  });
+
+  testWidgets('a saved agency shows alone; Cambiar agencia shows the others', (t) async {
+    final h = await _pump(t, _datos(tipo: 'NACIONAL', costo: 20,
+        agencia: {'id': 'a9', 'nombre': 'Agencia Guardada', 'distrito': 'Breña', 'departamento': 'Lima', 'direccion': 'Jr. Nueve 9'}));
+    expect(find.text('Agencia Guardada'), findsOneWidget);
+    expect(find.text('Agencia Uno'), findsNothing);
+    expect(find.text('Ver más agencias'), findsNothing);
+    await t.tap(find.text('Cambiar agencia'));
+    await t.pumpAndSettle();
+    expect(find.text('Agencia Uno'), findsOneWidget);
+    expect(find.text('Agencia Guardada'), findsOneWidget);
+    expect(find.text('Ver más agencias'), findsOneWidget);
+    await t.tap(find.text('Agencia Uno'));
+    await t.pumpAndSettle();
+    expect(find.text('Agencia Dos'), findsNothing);
+    expect(find.text('Cambiar agencia'), findsOneWidget);
+    await t.tap(find.text('Guardar entrega'));
+    await t.pumpAndSettle();
+    expect(h.guardado!['agenciaId'], 'a1');
   });
 }

@@ -32,6 +32,8 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
   String _tipo = 'LOCAL';
   List<Map<String, dynamic>> _sugeridas = [];
   Map<String, dynamic>? _agencia;
+  // With an agency chosen, only that one shows; the others only after 'Cambiar agencia' (General Manager, 24 Dec 2026).
+  bool _eligiendo = false;
   Map<String, dynamic>? _precio; // {precio, talla, dias, motivo}
   Map<String, dynamic>? _estimado;
   bool _costoEditado = false;
@@ -114,6 +116,7 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
 
   void _paqueteCambio() {
     if (_cargando) return;
+    setState(() {});
     _espera?.cancel();
     _espera = Timer(const Duration(milliseconds: 600), _cotizar);
   }
@@ -138,7 +141,7 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
     final elegida = await Navigator.of(context).push<Map<String, dynamic>>(
       MaterialPageRoute(builder: (_) => BuscarAgenciaScreen(buscar: widget.buscar, actualId: _agencia?['id']?.toString())),
     );
-    if (elegida != null && mounted) setState(() { _agencia = elegida; _error = null; });
+    if (elegida != null && mounted) setState(() { _agencia = elegida; _eligiendo = false; _error = null; });
   }
 
   Future<void> _guardar() async {
@@ -186,7 +189,7 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: _guardando ? null : () => setState(() { _agencia = a; _error = null; }),
+          onTap: _guardando ? null : () => setState(() { _agencia = a; _eligiendo = false; _error = null; }),
           child: Padding(
             padding: const EdgeInsets.all(FincasSpacing.m),
             child: Row(
@@ -219,6 +222,40 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
     );
   }
 
+  /// The chosen agency as information (it does nothing when tapped).
+  Widget _agenciaElegida(Map<String, dynamic> a) {
+    final dist = (a['distanciaKm'] as num?)?.toDouble();
+    final lugar = [a['distrito'], a['departamento']].where((e) => (e ?? '').toString().isNotEmpty).join(', ');
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(FincasSpacing.m),
+      decoration: BoxDecoration(color: FincasColors.backgroundAlt, borderRadius: BorderRadius.circular(12)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.storefront_outlined, color: FincasColors.textSecondary),
+          const SizedBox(width: FincasSpacing.m),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(a['nombre']?.toString() ?? '', style: FincasText.label),
+                if (lugar.isNotEmpty) Text(lugar, style: FincasText.caption),
+                if ((a['direccion'] ?? '').toString().isNotEmpty)
+                  Text(a['direccion'].toString(), style: FincasText.caption, maxLines: 3, overflow: TextOverflow.ellipsis),
+                if ((a['horario'] ?? '').toString().isNotEmpty) Text(a['horario'].toString(), style: FincasText.caption),
+              ],
+            ),
+          ),
+          if (dist != null) ...[
+            const SizedBox(width: FincasSpacing.s),
+            Text('${dist.toStringAsFixed(1)} km', style: FincasText.caption),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _lineaPrecio() {
     final p = (_precio?['precio'] as num?)?.toDouble();
     if (p == null) {
@@ -240,9 +277,10 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final falta = <String>[
-      ...((_estimado?['faltaPeso'] as List?) ?? const []).map((e) => e.toString()),
-    ];
+    // The warning goes away once a weight is typed here.
+    final falta = _positivo(_peso) != null
+        ? const <String>[]
+        : <String>[...((_estimado?['faltaPeso'] as List?) ?? const []).map((e) => e.toString())];
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(icon: const Icon(Icons.close), tooltip: 'Cerrar', onPressed: () => Navigator.of(context).pop()),
@@ -314,20 +352,32 @@ class _EditarEntregaScreenState extends State<EditarEntregaScreen> {
                         ),
                         const SizedBox(height: FincasSpacing.xl),
                         const Text('Agencia de Shalom', style: FincasText.label),
-                        const Text('Las más cercanas al cliente', style: FincasText.caption),
-                        const SizedBox(height: FincasSpacing.s),
-                        if (_agencia != null && !_sugeridas.any((a) => a['id'] == _agencia!['id'])) _filaAgencia(_agencia!),
-                        for (final a in _sugeridas) _filaAgencia(a),
-                        if (_sugeridas.isEmpty)
-                          const Text('No hay agencias cerca de la dirección del cliente.', style: FincasText.caption),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: _guardando ? null : _verMas,
-                            icon: const Icon(Icons.search),
-                            label: const Text('Ver más agencias'),
+                        if (_agencia != null && !_eligiendo) ...[
+                          const SizedBox(height: FincasSpacing.s),
+                          _agenciaElegida(_agencia!),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: _guardando ? null : () => setState(() => _eligiendo = true),
+                              child: const Text('Cambiar agencia'),
+                            ),
                           ),
-                        ),
+                        ] else ...[
+                          const Text('Las más cercanas al cliente', style: FincasText.caption),
+                          const SizedBox(height: FincasSpacing.s),
+                          if (_agencia != null && !_sugeridas.any((a) => a['id'] == _agencia!['id'])) _filaAgencia(_agencia!),
+                          for (final a in _sugeridas) _filaAgencia(a),
+                          if (_sugeridas.isEmpty)
+                            const Text('No hay agencias cerca de la dirección del cliente.', style: FincasText.caption),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: _guardando ? null : _verMas,
+                              icon: const Icon(Icons.search),
+                              label: const Text('Ver más agencias'),
+                            ),
+                          ),
+                        ],
                       ],
                       const SizedBox(height: FincasSpacing.xl),
                       _campo('Costo de envío', _costo, prefijo: 'S/ ', onChanged: (_) => setState(() { _costoEditado = true; _error = null; })),
