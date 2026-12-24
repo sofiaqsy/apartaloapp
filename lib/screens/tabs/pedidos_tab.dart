@@ -759,19 +759,12 @@ class _PedidosTabState extends State<PedidosTab> with SingleTickerProviderStateM
 
   void _mostrarDetallePedido(Map<String, dynamic> pedido) {
     _searchFocus.unfocus();
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => DetallePedidoSheet(
-        pedido: pedido,
+    DetallePedidoSheet.abrir(context, pedido: pedido,
         onActualizado: () {
           _cargarPedidos();
           _cargarContadores();
         },
-        businessName: widget.businessName,
-      ),
-    ).then((_) => _searchFocus.unfocus());
+        businessName: widget.businessName).then((_) => _searchFocus.unfocus());
   }
 
 }

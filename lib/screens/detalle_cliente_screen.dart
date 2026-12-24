@@ -351,15 +351,8 @@ class _DetalleClienteScreenState extends State<DetalleClienteScreen> {
     );
     if (!mounted) return;
     if (nuevoPedido != null) {
-      showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (ctx) => DetallePedidoSheet(
-          pedido: nuevoPedido,
-          onActualizado: () {},
-        ),
-      );
+      DetallePedidoSheet.abrir(context, pedido: nuevoPedido,
+          onActualizado: () {});
     }
   }
 

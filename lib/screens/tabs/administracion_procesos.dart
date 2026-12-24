@@ -4772,12 +4772,7 @@ class _ComercialScreenState extends _ProcesoState<_ComercialScreen> with _Provee
               : const _Pildora('Sin comprobante', Colors.grey),
       onTap: pedido == null
           ? null
-          : () => showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder: (_) => DetallePedidoSheet(pedido: pedido, onActualizado: cargar),
-              ),
+          : () => DetallePedidoSheet.abrir(context, pedido: pedido, onActualizado: cargar),
     );
   }
 
@@ -5256,12 +5251,7 @@ Widget _fichaPedido(BuildContext context, Map<String, dynamic> p, {required Void
     titulo: '${(p['cliente'] ?? '').toString().isEmpty ? 'Sin nombre' : p['cliente']}',
     detalle: 'Pedido ${p['id'] ?? ''}',
     fin: _Pildora(_estadosPedido[estado] ?? estado, color),
-    onTap: () => showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => DetallePedidoSheet(pedido: p, onActualizado: onActualizado),
-    ),
+    onTap: () => DetallePedidoSheet.abrir(context, pedido: p, onActualizado: onActualizado),
   );
 }
 
@@ -5291,12 +5281,7 @@ Widget fichaPedidoCliente(BuildContext context, Map<String, dynamic> p, {require
     titulo: 'Pedido ${p['id'] ?? ''}',
     detalle: [_soles(total), if (pago != null) pago].join(' · '),
     fin: _Pildora(_estadosPedido[estado] ?? estado, color),
-    onTap: () => showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => DetallePedidoSheet(pedido: p, onActualizado: onActualizado),
-    ),
+    onTap: () => DetallePedidoSheet.abrir(context, pedido: p, onActualizado: onActualizado),
   );
 }
 

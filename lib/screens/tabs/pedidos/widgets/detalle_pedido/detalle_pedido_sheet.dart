@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -24,6 +25,7 @@ import 'editar_entrega_screen.dart';
 import 'header_pedido_widget.dart';
 import 'info_basica_widget.dart';
 import 'lista_productos_widget.dart';
+import 'pedido_estilo.dart';
 import '../../../../../services/pedido_pdf_service.dart';
 import '../../../../detalle_cliente_screen.dart';
 
@@ -41,6 +43,18 @@ class DetallePedidoSheet extends StatefulWidget {
     this.businessName,
   });
 
+  /// Opens the order detail as a full screen (General Manager, 24 Dec 2026: "make the detail of the pedido in a full
+  /// window"). X closes it, and swiping right from the left edge too. Before, it was a bottom sheet at 92% height.
+  static Future<void> abrir(
+    BuildContext context, {
+    required Map<String, dynamic> pedido,
+    required VoidCallback onActualizado,
+    String? businessName,
+  }) =>
+      Navigator.of(context).push(CupertinoPageRoute<void>(
+        builder: (_) => DetallePedidoSheet(pedido: pedido, onActualizado: onActualizado, businessName: businessName),
+      ));
+
   @override
   State<DetallePedidoSheet> createState() => _DetallePedidoSheetState();
 }
@@ -52,7 +66,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
   late List<Map<String, dynamic>> _pagos;
   late String _estadoPago;
   late double _montoPagado;
-  int _tabIndex = 0; // 0=PEDIDO, 1=ENTREGA, 2=PAGO
+  bool _datosAbiertos = false; // "Datos del pedido" se abre y se cierra
   final ImagePicker _picker = ImagePicker();
 
   // Productos enriquecidos con presentaciones
@@ -64,7 +78,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
   // Delivery data
   Map<String, dynamic>? _delivery;
   bool _loadingDelivery = false;
-  bool _deliveryLoaded  = false;
+  bool _deliveryLoaded = false;
 
   @override
   void initState() {
@@ -81,20 +95,11 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
         ? List<Map<String, dynamic>>.from(rawPagos.map((p) => Map<String, dynamic>.from(p as Map)))
         : [];
 
-    // Pre-seleccionar tab según estado del pedido
-    final estado = (widget.pedido['estado'] ?? 'PENDIENTE').toString().toUpperCase();
-    if (estado == 'CONFIRMADO' || estado == 'ENVIADO') {
-      _tabIndex = 1; // ENTREGA
-    } else if (estado == 'ENTREGADO' || estado == 'COMPLETADO') {
-      _tabIndex = 2; // PAGO
-    } else {
-      _tabIndex = 0; // PEDIDO
-    }
-
+    // Diseño 24 dic 2026: una sola pantalla (sin pestañas PEDIDO / ENTREGA / PAGO); la entrega se pide al abrir.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _enriquecerProductos();
       _loadCreadoPor();
-      if (_tabIndex == 1) _loadDelivery();
+      _loadDelivery();
     });
   }
 
@@ -157,13 +162,17 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
 
       // 1. Por ID directo
       if (presentacionId.isNotEmpty) {
-        try { match = presentaciones.firstWhere((pr) => pr.id == presentacionId); } catch (_) {}
+        try {
+          match = presentaciones.firstWhere((pr) => pr.id == presentacionId);
+        } catch (_) {}
       }
       // 2. Por precio
       if (match == null) {
         final precio = (p['precio'] as num?)?.toDouble() ?? 0.0;
         if (precio > 0) {
-          try { match = presentaciones.firstWhere((pr) => (pr.precio - precio).abs() < 0.02); } catch (_) {}
+          try {
+            match = presentaciones.firstWhere((pr) => (pr.precio - precio).abs() < 0.02);
+          } catch (_) {}
         }
       }
       // 3. Una sola presentación
@@ -175,8 +184,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
           if (unit.isEmpty || unit == 'unidad') 'unit': match.etiqueta,
           'molienda': match.molienda,
           'porKilo': seVendePorKilo(match.unidad, match.contenido),
-          if (match.imageUrl != null && match.imageUrl!.isNotEmpty)
-            'imageUrl': match.imageUrl,
+          if (match.imageUrl != null && match.imageUrl!.isNotEmpty) 'imageUrl': match.imageUrl,
         };
       }
     }
@@ -201,7 +209,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
     final result = await ApiService.getDelivery(pedidoId);
     if (mounted) {
       setState(() {
-        _delivery       = result;
+        _delivery = result;
         _deliveryLoaded = true;
         _loadingDelivery = false;
       });
@@ -241,11 +249,11 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
     const codigosDialog = {'PREVENTA_STATUS_LOCKED', 'STOCK_INSUFICIENTE'};
     final icono = <String, IconData>{
       'PREVENTA_STATUS_LOCKED': Icons.lock_clock,
-      'STOCK_INSUFICIENTE':     Icons.inventory_2_outlined,
+      'STOCK_INSUFICIENTE': Icons.inventory_2_outlined,
     };
     final titulo = <String, String>{
       'PREVENTA_STATUS_LOCKED': 'Acción no permitida',
-      'STOCK_INSUFICIENTE':     'Sin stock disponible',
+      'STOCK_INSUFICIENTE': 'Sin stock disponible',
     };
 
     if (code != null && codigosDialog.contains(code)) {
@@ -301,12 +309,10 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
       final data = result.data;
       setState(() {
         _estadoPago = (data?['estadoPago'] as String?) ?? nuevoEstadoPago;
-        _montoPagado = (data?['montoPagado'] as num?)?.toDouble()
-            ?? (acumular ? _montoPagado + (monto ?? 0) : monto ?? 0);
+        _montoPagado =
+            (data?['montoPagado'] as num?)?.toDouble() ?? (acumular ? _montoPagado + (monto ?? 0) : monto ?? 0);
         if (data?['pagos'] != null) {
-          _pagos = (data!['pagos'] as List)
-              .map((p) => Map<String, dynamic>.from(p as Map))
-              .toList();
+          _pagos = (data!['pagos'] as List).map((p) => Map<String, dynamic>.from(p as Map)).toList();
         } else if (acumular && monto != null && monto > 0) {
           _montoPagado += monto;
         } else if (!acumular && (monto ?? 0) == 0) {
@@ -352,7 +358,12 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
         montoPagado: _montoPagado,
         guardar: (monto, imagen, operacion) async {
           final (error, datos) = await registrarPagoPedido(
-              pedido: widget.pedido, montoPagado: _montoPagado, pagosAntes: _pagos, monto: monto, imagen: imagen, operacion: operacion);
+              pedido: widget.pedido,
+              montoPagado: _montoPagado,
+              pagosAntes: _pagos,
+              monto: monto,
+              imagen: imagen,
+              operacion: operacion);
           if (error != null || datos == null) return error;
           if (!mounted) return null;
           setState(() {
@@ -365,7 +376,8 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
               _evidencias = (datos['evidencias'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
             }
             final nueva = datos['evidenciaNueva'];
-            if (nueva is Map && !_evidencias.any((e) => e['url'] == nueva['url'])) _evidencias.add(Map<String, dynamic>.from(nueva));
+            if (nueva is Map && !_evidencias.any((e) => e['url'] == nueva['url']))
+              _evidencias.add(Map<String, dynamic>.from(nueva));
           });
           widget.onActualizado();
           aviso = datos['sinComprobante'] == true
@@ -395,14 +407,10 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
     if (result.isSuccess && result.data != null) {
       final data = result.data!;
       setState(() {
-        _estadoPago  = data['estadoPago']?.toString() ?? EstadoPagoHelper.PENDIENTE_PAGO;
+        _estadoPago = data['estadoPago']?.toString() ?? EstadoPagoHelper.PENDIENTE_PAGO;
         _montoPagado = (data['montoPagado'] as num?)?.toDouble() ?? 0.0;
-        _pagos = (data['pagos'] as List? ?? [])
-            .map((p) => Map<String, dynamic>.from(p as Map))
-            .toList();
-        _evidencias = (data['evidencias'] as List? ?? [])
-            .map((e) => Map<String, dynamic>.from(e as Map))
-            .toList();
+        _pagos = (data['pagos'] as List? ?? []).map((p) => Map<String, dynamic>.from(p as Map)).toList();
+        _evidencias = (data['evidencias'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
       });
       widget.onActualizado();
       if (mounted) {
@@ -498,7 +506,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
 
   Future<void> _eliminarEvidencia(Map<String, dynamic> ev) async {
     final evidenciaId = ev['id']?.toString() ?? '';
-    final url         = ev['url']?.toString() ?? '';
+    final url = ev['url']?.toString() ?? '';
     if (evidenciaId.isEmpty) {
       _mostrarError('No se puede eliminar: comprobante sin ID');
       return;
@@ -512,9 +520,8 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
       // Intentar borrar el archivo de Storage (best-effort)
       if (url.contains('/storage/v1/object/public/farm-assets/')) {
         final storagePath = url.split('/storage/v1/object/public/farm-assets/').last;
-        final businessId  = ApiService.businessId;
-        ApiService.eliminarArchivoStorage(businessId: businessId, storagePath: storagePath)
-            .catchError((_) {});
+        final businessId = ApiService.businessId;
+        ApiService.eliminarArchivoStorage(businessId: businessId, storagePath: storagePath).catchError((_) {});
       }
       setState(() => _evidencias.removeWhere((e) => e['id']?.toString() == evidenciaId));
       widget.onActualizado();
@@ -563,10 +570,8 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
   // ==================== EDITAR PEDIDO ====================
 
   Future<void> _editarPedido() async {
-    final ctrlDireccion = TextEditingController(
-        text: widget.pedido['direccion']?.toString() ?? '');
-    final ctrlObs = TextEditingController(
-        text: widget.pedido['observaciones']?.toString() ?? '');
+    final ctrlDireccion = TextEditingController(text: widget.pedido['direccion']?.toString() ?? '');
+    final ctrlObs = TextEditingController(text: widget.pedido['observaciones']?.toString() ?? '');
 
     final confirm = await showModalBottomSheet<bool>(
       context: context,
@@ -586,7 +591,8 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
             children: [
               Center(
                 child: Container(
-                  width: 40, height: 4,
+                  width: 40,
+                  height: 4,
                   decoration: BoxDecoration(
                     color: Colors.grey.shade300,
                     borderRadius: BorderRadius.circular(2),
@@ -594,8 +600,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                 ),
               ),
               const SizedBox(height: 16),
-              const Text('Editar pedido',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const Text('Editar pedido', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               const SizedBox(height: 16),
               TextField(
                 controller: ctrlDireccion,
@@ -605,11 +610,9 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                   filled: true,
                   fillColor: Colors.grey.shade50,
                   border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.grey.shade300)),
+                      borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
                   enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.grey.shade300)),
+                      borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
                 ),
               ),
               const SizedBox(height: 12),
@@ -622,11 +625,9 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                   filled: true,
                   fillColor: Colors.grey.shade50,
                   border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.grey.shade300)),
+                      borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
                   enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.grey.shade300)),
+                      borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
                 ),
               ),
               const SizedBox(height: 20),
@@ -638,11 +639,9 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                     backgroundColor: Colors.blue.shade600,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  child: const Text('Guardar cambios',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  child: const Text('Guardar cambios', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                 ),
               ),
             ],
@@ -686,7 +685,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
 
   void _mostrarMenuOpciones() {
     final estado = (widget.pedido['estado'] ?? 'PENDIENTE').toString().toUpperCase();
-    
+
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -725,7 +724,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
               ),
             ),
             const Divider(),
-            
+
             // Lista scrolleable de opciones
             Flexible(
               child: SingleChildScrollView(
@@ -734,95 +733,107 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                   children: [
                     // Imprimir Ticket
                     _buildOpcionMenu(
-              icon: Icons.print,
-              titulo: 'Imprimir ticket',
-              subtitulo: 'Impresión térmica',
-              color: Colors.indigo,
-              onTap: () {
-                Navigator.pop(context);
-                _imprimirTicket();
-              },
-            ),
-            
-            // Descargar PDF
-            _buildOpcionMenu(
-              icon: Icons.picture_as_pdf_outlined,
-              titulo: 'Descargar PDF',
-              subtitulo: 'Orden de pedido en PDF',
-              color: const Color(0xFF5C3317),
-              onTap: () {
-                Navigator.pop(context);
-                _descargarPdf();
-              },
-            ),
-            
-            // Separador entre impresión y cambios de estado
-            if (!['ENTREGADO', 'COMPLETADO', 'CANCELADO'].contains(estado)) const Divider(),
+                      icon: Icons.print,
+                      titulo: 'Imprimir ticket',
+                      subtitulo: 'Impresión térmica',
+                      color: Colors.indigo,
+                      onTap: () {
+                        Navigator.pop(context);
+                        _imprimirTicket();
+                      },
+                    ),
 
-            // Editar pedido (solo PENDIENTE)
-            if (estado == 'PENDIENTE') ...[
-              _buildOpcionMenu(
-                icon: Icons.edit_outlined,
-                titulo: 'Editar pedido',
-                subtitulo: 'Modificar dirección u observaciones',
-                color: Colors.blueGrey,
-                onTap: () {
-                  Navigator.pop(context);
-                  _editarPedido();
-                },
-              ),
-              const Divider(),
-            ],
+                    // Descargar PDF
+                    _buildOpcionMenu(
+                      icon: Icons.picture_as_pdf_outlined,
+                      titulo: 'Descargar PDF',
+                      subtitulo: 'Orden de pedido en PDF',
+                      color: const Color(0xFF5C3317),
+                      onTap: () {
+                        Navigator.pop(context);
+                        _descargarPdf();
+                      },
+                    ),
 
-            // Avance de estado — un paso a la vez
-            if (estado == 'PENDIENTE')
-              _buildOpcionMenu(
-                icon: Icons.check_circle_outline,
-                titulo: 'Confirmar pedido',
-                subtitulo: 'Pasar a estado Confirmado',
-                color: Colors.blue,
-                onTap: () { Navigator.pop(context); _cambiarEstado('CONFIRMADO'); },
-              ),
-            if (estado == 'CONFIRMADO')
-              _buildOpcionMenu(
-                icon: Icons.inventory_2_outlined,
-                titulo: 'Iniciar preparación',
-                subtitulo: 'Pasar a En Preparación',
-                color: Colors.orange,
-                onTap: () { Navigator.pop(context); _cambiarEstado('EN_PREPARACION'); },
-              ),
-            if (estado == 'EN_PREPARACION')
-              _buildOpcionMenu(
-                icon: Icons.local_shipping_outlined,
-                titulo: 'Marcar como Enviado',
-                subtitulo: 'Pedido en camino al cliente',
-                color: Colors.purple,
-                onTap: () { Navigator.pop(context); _cambiarEstado('ENVIADO'); },
-              ),
-            if (estado == 'ENVIADO')
-              _buildOpcionMenu(
-                icon: Icons.done_all,
-                titulo: 'Marcar como Entregado',
-                subtitulo: 'Cliente recibió el pedido',
-                color: Colors.green,
-                onTap: () { Navigator.pop(context); _cambiarEstado('ENTREGADO'); },
-              ),
+                    // Separador entre impresión y cambios de estado
+                    if (!['ENTREGADO', 'COMPLETADO', 'CANCELADO'].contains(estado)) const Divider(),
 
-            // Cancelar pedido
-            if (!['ENTREGADO', 'COMPLETADO', 'CANCELADO'].contains(estado)) ...[
-              const Divider(),
-              _buildOpcionMenu(
-                icon: Icons.cancel_outlined,
-                titulo: 'Cancelar pedido',
-                subtitulo: 'Marcar como cancelado',
-                color: Colors.red,
-                onTap: () {
-                  Navigator.pop(context);
-                  _mostrarConfirmacionCancelar();
-                },
-              ),
-            ],
-                    
+                    // Editar pedido (solo PENDIENTE)
+                    if (estado == 'PENDIENTE') ...[
+                      _buildOpcionMenu(
+                        icon: Icons.edit_outlined,
+                        titulo: 'Editar pedido',
+                        subtitulo: 'Modificar dirección u observaciones',
+                        color: Colors.blueGrey,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _editarPedido();
+                        },
+                      ),
+                      const Divider(),
+                    ],
+
+                    // Avance de estado — un paso a la vez
+                    if (estado == 'PENDIENTE')
+                      _buildOpcionMenu(
+                        icon: Icons.check_circle_outline,
+                        titulo: 'Confirmar pedido',
+                        subtitulo: 'Pasar a estado Confirmado',
+                        color: Colors.blue,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiarEstado('CONFIRMADO');
+                        },
+                      ),
+                    if (estado == 'CONFIRMADO')
+                      _buildOpcionMenu(
+                        icon: Icons.inventory_2_outlined,
+                        titulo: 'Iniciar preparación',
+                        subtitulo: 'Pasar a En Preparación',
+                        color: Colors.orange,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiarEstado('EN_PREPARACION');
+                        },
+                      ),
+                    if (estado == 'EN_PREPARACION')
+                      _buildOpcionMenu(
+                        icon: Icons.local_shipping_outlined,
+                        titulo: 'Marcar como Enviado',
+                        subtitulo: 'Pedido en camino al cliente',
+                        color: Colors.purple,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiarEstado('ENVIADO');
+                        },
+                      ),
+                    if (estado == 'ENVIADO')
+                      _buildOpcionMenu(
+                        icon: Icons.done_all,
+                        titulo: 'Marcar como Entregado',
+                        subtitulo: 'Cliente recibió el pedido',
+                        color: Colors.green,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _cambiarEstado('ENTREGADO');
+                        },
+                      ),
+
+                    // Cancelar pedido
+                    if (!['ENTREGADO', 'COMPLETADO', 'CANCELADO'].contains(estado)) ...[
+                      const Divider(),
+                      _buildOpcionMenu(
+                        icon: Icons.cancel_outlined,
+                        titulo: 'Cancelar pedido',
+                        subtitulo: 'Marcar como cancelado',
+                        color: Colors.red,
+                        onTap: () {
+                          Navigator.pop(context);
+                          _mostrarConfirmacionCancelar();
+                        },
+                      ),
+                    ],
+
                     const SizedBox(height: 10),
                   ],
                 ),
@@ -902,10 +913,10 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
   // ==================== PDF ====================
 
   Future<void> _descargarPdf() async {
-    final productos  = _productosEnriquecidos ?? _parseBase();
-    final pedidoId   = widget.pedido['id']?.toString() ?? 'pedido';
-    final pedido     = widget.pedido;
-    final bName      = widget.businessName;
+    final productos = _productosEnriquecidos ?? _parseBase();
+    final pedidoId = widget.pedido['id']?.toString() ?? 'pedido';
+    final pedido = widget.pedido;
+    final bName = widget.businessName;
 
     if (!mounted) return;
 
@@ -978,25 +989,25 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
       // El pedido mapeado tiene 'fecha' y 'hora' ya formateados.
       // Como fallback usamos tracking.creadoEn (ISO UTC) o DateTime.now().
       String fecha = widget.pedido['fecha']?.toString() ?? '';
-      String hora  = widget.pedido['hora']?.toString()  ?? '';
+      String hora = widget.pedido['hora']?.toString() ?? '';
       if (fecha.isEmpty || hora.isEmpty) {
-        final rawDate = (widget.pedido['tracking'] as Map<String, dynamic>?)?['creadoEn']?.toString()
-            ?? widget.pedido['fechaCreacion']?.toString();
+        final rawDate = (widget.pedido['tracking'] as Map<String, dynamic>?)?['creadoEn']?.toString() ??
+            widget.pedido['fechaCreacion']?.toString();
         final dt = rawDate != null ? DateTime.tryParse(rawDate)?.toLocal() : null;
         if (dt != null) {
           fecha = DateFormat('dd/MM/yyyy').format(dt);
-          hora  = DateFormat('HH:mm').format(dt);
+          hora = DateFormat('HH:mm').format(dt);
         } else {
           final now = DateTime.now();
           fecha = DateFormat('dd/MM/yyyy').format(now);
-          hora  = DateFormat('HH:mm').format(now);
+          hora = DateFormat('HH:mm').format(now);
         }
       }
 
-      final cliente  = widget.pedido['cliente']?.toString()  ?? 'Sin nombre';
-      final telefono = widget.pedido['whatsapp']?.toString()  ?? 'Sin teléfono';
+      final cliente = widget.pedido['cliente']?.toString() ?? 'Sin nombre';
+      final telefono = widget.pedido['whatsapp']?.toString() ?? 'Sin teléfono';
       final direccion = widget.pedido['direccion']?.toString() ?? '';
-      final total    = (widget.pedido['total'] ?? 0).toDouble();
+      final total = (widget.pedido['total'] ?? 0).toDouble();
 
       // Procesar productos — preferir productosDetalle (lista enriquecida)
       String productosStr;
@@ -1058,9 +1069,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              resultado
-                  ? '✅ Ticket impreso correctamente'
-                  : '❌ Error al imprimir ticket',
+              resultado ? '✅ Ticket impreso correctamente' : '❌ Error al imprimir ticket',
             ),
             backgroundColor: resultado ? Colors.green : Colors.red,
           ),
@@ -1086,75 +1095,75 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
     final pedidoId = widget.pedido['id'] ?? '';
     final estado = (widget.pedido['estado'] ?? 'PENDIENTE').toString().toUpperCase();
     final total = (widget.pedido['total'] ?? 0).toDouble();
-    
+
     // Mensajes según el estado del pedido y pago
     if (estado == 'COMPLETADO') {
       if (_estadoPago == EstadoPagoHelper.PENDIENTE_PAGO) {
         final diasSinPago = EstadoPagoHelper.calcularDiasSinPago(widget.pedido);
         if (diasSinPago > 7) {
           return 'Hola $cliente! \n\n'
-                 'Esperamos que hayas recibido tu pedido en buen estado. \n\n'
-                 'Te recordamos que aún tienes un *pago pendiente* de S/ ${total.toStringAsFixed(2)}.\n\n'
-                 'Gracias!';
+              'Esperamos que hayas recibido tu pedido en buen estado. \n\n'
+              'Te recordamos que aún tienes un *pago pendiente* de S/ ${total.toStringAsFixed(2)}.\n\n'
+              'Gracias!';
         } else {
           return 'Hola $cliente! \n\n'
-                 'Tu pedido ya fue entregado. ¿Todo llegó bien? n\n'
-                 'Te recordamos que el pago pendiente es de S/ ${total.toStringAsFixed(2)}.\n\n'
-                 'Gracias!';
+              'Tu pedido ya fue entregado. ¿Todo llegó bien? n\n'
+              'Te recordamos que el pago pendiente es de S/ ${total.toStringAsFixed(2)}.\n\n'
+              'Gracias!';
         }
       } else if (_estadoPago == EstadoPagoHelper.PARCIAL) {
         final pendiente = total - _montoPagado;
         return 'Hola $cliente! \n\n'
-               'Sobre tu pedido *$pedidoId*:\n\n'
-               'Total: S/ ${total.toStringAsFixed(2)}\n'
-               'Pagado: S/ ${_montoPagado.toStringAsFixed(2)}\n'
-               'Pendiente: S/ ${pendiente.toStringAsFixed(2)}\n\n'
-               '¿Cuándo podrías completar el pago? \n\n'
-               'Gracias!';
+            'Sobre tu pedido *$pedidoId*:\n\n'
+            'Total: S/ ${total.toStringAsFixed(2)}\n'
+            'Pagado: S/ ${_montoPagado.toStringAsFixed(2)}\n'
+            'Pendiente: S/ ${pendiente.toStringAsFixed(2)}\n\n'
+            '¿Cuándo podrías completar el pago? \n\n'
+            'Gracias!';
       } else {
         return 'Hola $cliente! \n\n'
-               '¡Gracias por tu compra! \n\n'
-               'Tu pedido ya fue entregado y el pago está completo. \n\n'
-               '¿Todo llegó en perfectas condiciones? Cuéntanos tu experiencia!';
+            '¡Gracias por tu compra! \n\n'
+            'Tu pedido ya fue entregado y el pago está completo. \n\n'
+            '¿Todo llegó en perfectas condiciones? Cuéntanos tu experiencia!';
       }
     } else if (estado == 'PENDIENTE') {
       return 'Hola $cliente!\n\n'
-             'Hemos recibido tu pedido por un total de S/ ${total.toStringAsFixed(2)}.\n\n'
-             'Te avisaremos cuando esté listo. ¡Gracias por tu preferencia!';
+          'Hemos recibido tu pedido por un total de S/ ${total.toStringAsFixed(2)}.\n\n'
+          'Te avisaremos cuando esté listo. ¡Gracias por tu preferencia!';
     } else if (estado == 'CONFIRMADO') {
       return 'Hola $cliente!\n\n'
-             '✅ Tu pedido *$pedidoId* ha sido confirmado.\n\n'
-             'Total: S/ ${total.toStringAsFixed(2)}\n\n'
-             'En breve comenzamos la preparación. ¡Gracias!';
+          '✅ Tu pedido *$pedidoId* ha sido confirmado.\n\n'
+          'Total: S/ ${total.toStringAsFixed(2)}\n\n'
+          'En breve comenzamos la preparación. ¡Gracias!';
     } else if (estado == 'EN_PREPARACION') {
       return 'Hola $cliente!\n\n'
-             '📦 Tu pedido *$pedidoId* está en preparación.\n\n'
-             'Te avisaremos cuando esté listo para envío. ¡Gracias!';
+          '📦 Tu pedido *$pedidoId* está en preparación.\n\n'
+          'Te avisaremos cuando esté listo para envío. ¡Gracias!';
     } else if (estado == 'ENVIADO') {
       return 'Hola $cliente!\n\n'
-             '🚚 ¡Tu pedido *$pedidoId* ya está en camino!\n\n'
-             'Total: S/ ${total.toStringAsFixed(2)}\n\n'
-             'Pronto llegará a su destino. Cualquier consulta, estamos aquí. 😊';
+          '🚚 ¡Tu pedido *$pedidoId* ya está en camino!\n\n'
+          'Total: S/ ${total.toStringAsFixed(2)}\n\n'
+          'Pronto llegará a su destino. Cualquier consulta, estamos aquí. 😊';
     } else if (estado == 'ENTREGADO') {
       return 'Hola $cliente!\n\n'
-             '✅ Tu pedido *$pedidoId* ha sido entregado.\n\n'
-             'Total a pagar: S/ ${total.toStringAsFixed(2)}\n\n'
-             '¿Todo llegó en perfectas condiciones? ¡Gracias por tu compra!';
+          '✅ Tu pedido *$pedidoId* ha sido entregado.\n\n'
+          'Total a pagar: S/ ${total.toStringAsFixed(2)}\n\n'
+          '¿Todo llegó en perfectas condiciones? ¡Gracias por tu compra!';
     } else if (estado == 'CANCELADO') {
       return 'Hola $cliente! \n\n'
-             'Lamentamos informarte que tu pedido fue cancelado.\n\n'
-             '¿Hay algo en lo que podamos ayudarte? Estamos para servirte.';
+          'Lamentamos informarte que tu pedido fue cancelado.\n\n'
+          '¿Hay algo en lo que podamos ayudarte? Estamos para servirte.';
     } else {
       return 'Hola $cliente! \n\n'
-             'Sobre tu pedido *$pedidoId*:\n\n'
-             'Total: S/ ${total.toStringAsFixed(2)}\n\n'
-             '¿En qué podemos ayudarte?';
+          'Sobre tu pedido *$pedidoId*:\n\n'
+          'Total: S/ ${total.toStringAsFixed(2)}\n\n'
+          '¿En qué podemos ayudarte?';
     }
   }
 
   Future<void> _abrirWhatsApp({String? mensaje}) async {
     final whatsapp = (widget.pedido['whatsapp'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
-    
+
     if (whatsapp.isEmpty) {
       _mostrarError('No hay número de WhatsApp');
       return;
@@ -1163,7 +1172,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
     final mensajeFinal = mensaje ?? _generarMensajeSugerido();
     final url = 'https://wa.me/$whatsapp?text=${Uri.encodeComponent(mensajeFinal)}';
     final uri = Uri.parse(url);
-    
+
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } else {
@@ -1178,210 +1187,358 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
     final productos = _productosEnriquecidos ?? _parseBase();
     final estado = (widget.pedido['estado'] ?? 'PENDIENTE').toString().toUpperCase();
     final total = (widget.pedido['total'] ?? 0).toDouble();
+    final whatsapp = (widget.pedido['whatsapp'] ?? '').toString();
+    final tieneWhatsApp = whatsapp.isNotEmpty && whatsapp != '000000000';
 
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.92,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: Column(
-        children: [
-          // Indicador de arrastre
-          const SizedBox(height: 12),
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.grey.shade300,
-              borderRadius: BorderRadius.circular(2),
-            ),
+    // Full screen: dark status bar icons on the light header; text buttons in the design's blue.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: Theme(
+        data: Theme.of(context).copyWith(
+          textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: PedidoEstilo.azul)),
+        ),
+        child: Scaffold(
+          backgroundColor: PedidoEstilo.fondo,
+          body: Column(
+            children: [
+              // Header: nombre, estado, ⋮, X; WhatsApp, PDF, Imprimir; avance y "Ver historial"
+              Container(
+                color: PedidoEstilo.fondoEstado(estado),
+                padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top),
+                child: HeaderPedidoWidget(
+                  pedido: widget.pedido,
+                  estadoPago: _estadoPago,
+                  onClose: () => Navigator.pop(context),
+                  onMenuTap: _mostrarMenuOpciones,
+                  onPdfTap: _descargarPdf,
+                  onImprimirTap: _imprimirTicket,
+                  onWhatsAppTap: tieneWhatsApp ? _abrirWhatsApp : null,
+                  onHistorialTap: _abrirHistorial,
+                  onClienteTap: _abrirCliente,
+                ),
+              ),
+
+              // Una sola pantalla: Productos, Entrega, Pago, Observaciones, Datos del pedido
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _seccionProductos(productos, estado),
+                      if (estado != 'CANCELADO') ...[
+                        const SizedBox(height: 12),
+                        // Disponibilidad de stock y producir desde receta (antes la pestaña PEDIDO)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: PedidoEstilo.borde),
+                          ),
+                          child: SeccionAtencionWidget(
+                            pedido: widget.pedido,
+                            onStockActualizado: widget.onActualizado,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        _buildTabEntrega(),
+                      ],
+                      const SizedBox(height: 12),
+                      _seccionPago(total, estado, tieneWhatsApp),
+                      const SizedBox(height: 12),
+                      _seccionObservaciones(estado),
+                      const SizedBox(height: 12),
+                      _seccionDatos(),
+                    ],
+                  ),
+                ),
+              ),
+
+              _barraInferior(estado, total, tieneWhatsApp),
+            ],
           ),
-          
-          // Header del pedido con botón de opciones
-          HeaderPedidoWidget(
+        ),
+      ),
+    );
+  }
+
+  void _abrirCliente() {
+    final clienteId = widget.pedido['clienteId'];
+    final clienteData = clienteId != null
+        ? {'id': clienteId.toString()}
+        : {
+            'id': 'guest',
+            'nombreResponsable': widget.pedido['cliente'] ?? '',
+            'whatsapp': widget.pedido['whatsapp'] ?? '',
+            'telefono': widget.pedido['whatsapp'] ?? '',
+            'email': widget.pedido['email'] ?? '',
+            'direccionEnvio': widget.pedido['direccion'] ?? '',
+            'distritoEnvio': widget.pedido['ciudad'] ?? '',
+            'departamentoEnvio': widget.pedido['departamento'] ?? '',
+            'referencia': widget.pedido['referencia'] ?? '',
+            'tipoEnvio': widget.pedido['tipoEntrega'] ?? 'LOCAL',
+            'totalPedidos': 1,
+            'totalComprado': widget.pedido['total'] ?? 0,
+            'ultimaCompra': widget.pedido['fecha'] ?? '',
+            'estado': 'INVITADO',
+            'notas': 'Cliente sin cuenta',
+          };
+    Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => DetalleClienteScreen(cliente: clienteData),
+        ));
+  }
+
+  /// "Historial de estados" (antes se abría dentro de la información del pedido).
+  void _abrirHistorial() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (context) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.7),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Expanded(
+                    child: Text('Historial de estados',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: PedidoEstilo.tinta))),
+                IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), tooltip: 'Cerrar'),
+              ]),
+              const SizedBox(height: 8),
+              InfoBasicaWidget(pedido: widget.pedido, creadoPor: _creadoPor, soloHistorial: true),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _seccionProductos(List<Map<String, dynamic>> productos, String estado) {
+    final unidades = productos.fold<num>(0, (a, p) => a + ((p['cantidad'] as num?) ?? 1));
+    final editable = estado == 'PENDIENTE';
+    return TarjetaPedido(
+      icono: Icons.inventory_2_outlined,
+      titulo: 'Productos',
+      etiqueta: Text('${textoCantidad(unidades)} ${unidades == 1 ? 'unidad' : 'unidades'}',
+          style: const TextStyle(fontSize: 14, color: PedidoEstilo.gris)),
+      child: ListaProductosWidget(
+        productos: productos,
+        editable: editable,
+        onEditTap: editable ? _editarProducto : null,
+        conTitulo: false,
+      ),
+    );
+  }
+
+  Widget _seccionPago(double total, String estado, bool tieneWhatsApp) {
+    final etiqueta = switch (_estadoPago.toUpperCase()) {
+      'PAGADO' => etiquetaPedido('PAGADO', PedidoEstilo.verde),
+      'PARCIAL' => etiquetaPedido('PAGO PARCIAL', const Color(0xFFB86E00)),
+      'NO_APLICA' => etiquetaPedido('NO APLICA', PedidoEstilo.gris),
+      _ => etiquetaPedido('POR COBRAR', PedidoEstilo.rojo),
+    };
+    return TarjetaPedido(
+      icono: Icons.credit_card_outlined,
+      titulo: 'Pago',
+      etiqueta: etiqueta,
+      child: Column(children: [
+        _buildResumenCostos(total),
+        if (estado != 'CANCELADO') ...[
+          const SizedBox(height: 16),
+          SeccionPagoWidget(
             pedido: widget.pedido,
             estadoPago: _estadoPago,
-            onClose: () => Navigator.pop(context),
-            onMenuTap: _mostrarMenuOpciones,
-            onPdfTap: _descargarPdf,
-            onClienteTap: () {
-              final clienteId = widget.pedido['clienteId'];
-              final clienteData = clienteId != null
-                ? {'id': clienteId.toString()}
-                : {
-                    'id':                'guest',
-                    'nombreResponsable': widget.pedido['cliente'] ?? '',
-                    'whatsapp':          widget.pedido['whatsapp'] ?? '',
-                    'telefono':          widget.pedido['whatsapp'] ?? '',
-                    'email':             widget.pedido['email'] ?? '',
-                    'direccionEnvio':    widget.pedido['direccion'] ?? '',
-                    'distritoEnvio':     widget.pedido['ciudad'] ?? '',
-                    'departamentoEnvio': widget.pedido['departamento'] ?? '',
-                    'referencia':        widget.pedido['referencia'] ?? '',
-                    'tipoEnvio':         widget.pedido['tipoEntrega'] ?? 'LOCAL',
-                    'totalPedidos':      1,
-                    'totalComprado':     widget.pedido['total'] ?? 0,
-                    'ultimaCompra':      widget.pedido['fecha'] ?? '',
-                    'estado':            'INVITADO',
-                    'notas':             'Cliente sin cuenta',
-                  };
-              Navigator.push(context, MaterialPageRoute(
-                builder: (_) => DetalleClienteScreen(cliente: clienteData),
-              ));
-            },
+            montoPagado: _montoPagado,
+            pagos: _pagos,
+            evidencias: _evidencias,
+            actualizando: _actualizando,
+            subiendoEvidencia: _subiendoEvidencia,
+            onCambiarEstadoPago: _cambiarEstadoPago,
+            onAgregarComprobante: _agregarEvidencia,
+            onEliminarPago: _eliminarPago,
+            onEliminarEvidencia: _eliminarEvidencia,
+            onRegistrarPago: _registrarPagoConComprobante,
           ),
-          
-          // Contenido scrolleable
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Información básica
-                  InfoBasicaWidget(pedido: widget.pedido, creadoPor: _creadoPor),
-
-                  const SizedBox(height: 20),
-
-                  // Lista de productos
-                  ListaProductosWidget(
-                    productos: productos,
-                    editable: estado == 'PENDIENTE',
-                    onEditTap: estado == 'PENDIENTE' ? _editarProducto : null,
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  // Resumen de costos
-                  _buildResumenCostos(total),
-
-                  // ── Tabs: PEDIDO / PAGO / ENTREGA ─────────────────
-                  if (estado != 'CANCELADO') ...[
-                    const SizedBox(height: 20),
-                    _buildTabBar(),
-                    const SizedBox(height: 16),
-                    _buildTabContent(estado),
-                  ],
-
-                  const SizedBox(height: 20),
-                ],
-              ),
-            ),
-          ),
+          if (tieneWhatsApp) ...[
+            const SizedBox(height: 16),
+            _buildBotonWhatsApp(),
+          ],
         ],
-      ),
+      ]),
     );
   }
 
-  // ── Tab bar ────────────────────────────────────────────────
+  Widget _seccionObservaciones(String estado) {
+    final obs = (widget.pedido['observaciones'] ?? '').toString().trim();
+    // Se editan con "Editar pedido", como antes (solo mientras está pendiente).
+    final editable = estado == 'PENDIENTE';
+    return TarjetaPedido(
+      icono: Icons.notes_outlined,
+      titulo: 'Observaciones',
+      accion: editable
+          ? TextButton.icon(
+              onPressed: _editarPedido,
+              icon: Icon(obs.isEmpty ? Icons.add : Icons.edit_outlined, size: 18),
+              label: Text(obs.isEmpty ? 'Agregar' : 'Editar'),
+            )
+          : null,
+      child: Text(obs.isEmpty ? 'Sin observaciones' : obs,
+          style: TextStyle(fontSize: 15, color: obs.isEmpty ? PedidoEstilo.gris : PedidoEstilo.tinta)),
+    );
+  }
 
-  Widget _buildTabBar() {
-    final tabs = [
-      (icon: Icons.inventory_2_outlined,    label: 'PEDIDO'),
-      (icon: Icons.local_shipping_outlined, label: 'ENTREGA'),
-      (icon: Icons.credit_card_outlined,    label: 'PAGO'),
-    ];
+  Widget _seccionDatos() => Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: PedidoEstilo.borde),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => setState(() => _datosAbiertos = !_datosAbiertos),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              child: Row(children: [
+                const Icon(Icons.info_outline, size: 20, color: PedidoEstilo.azul),
+                const SizedBox(width: 8),
+                const Expanded(
+                    child: Text('Datos del pedido',
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: PedidoEstilo.tinta))),
+                Icon(_datosAbiertos ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, color: PedidoEstilo.azul),
+              ]),
+            ),
+          ),
+          if (_datosAbiertos)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: InfoBasicaWidget(
+                pedido: widget.pedido,
+                creadoPor: _creadoPor,
+                conObservaciones: false,
+                conHistorial: false,
+              ),
+            ),
+        ]),
+      );
+
+  /// Barra de abajo: lo que falta cobrar y el paso siguiente (los mismos pasos del menu ⋮).
+  Widget _barraInferior(String estado, double total, bool tieneWhatsApp) {
+    final falta = (total - _montoPagado).clamp(0, double.infinity).toDouble();
+    final pagado = _estadoPago.toUpperCase() == 'PAGADO' || _estadoPago.toUpperCase() == 'NO_APLICA';
+    final texto = estado == 'CANCELADO'
+        ? 'Total'
+        : pagado
+            ? 'Total · Pagado'
+            : _montoPagado > 0
+                ? 'Falta S/ ${falta.toStringAsFixed(2)}'
+                : 'Total por cobrar';
+    final accion = PedidoEstilo.accion(estado);
+    final siguiente = PedidoEstilo.siguiente(estado);
+    final terminado = estado == 'ENTREGADO' || estado == 'COMPLETADO';
+
+    Widget? boton;
+    if (estado == 'CANCELADO') {
+      boton = const Text('Pedido cancelado',
+          style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600));
+    } else if (accion != null && siguiente != null) {
+      boton = _botonBarra(accion, _actualizando ? null : () => _confirmarAvance(estado, siguiente, falta, pagado));
+    } else if (terminado && tieneWhatsApp) {
+      boton = _botonBarra('Enviar mensaje', _abrirWhatsApp);
+    }
 
     return Container(
-      decoration: BoxDecoration(
-        color: Colors.grey.shade100,
-        borderRadius: BorderRadius.circular(12),
+      padding: EdgeInsets.fromLTRB(20, 12, 16, 12 + MediaQuery.of(context).padding.bottom),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(colors: [PedidoEstilo.azul, PedidoEstilo.azulOscuro]),
       ),
-      padding: const EdgeInsets.all(4),
-      child: Row(
-        children: List.generate(tabs.length, (i) {
-          final selected = _tabIndex == i;
-          return Expanded(
-            child: GestureDetector(
-              onTap: () {
-                setState(() => _tabIndex = i);
-                if (i == 1) _loadDelivery();
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: selected ? Colors.white : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
-                  boxShadow: selected
-                      ? [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 6, offset: const Offset(0, 2))]
-                      : [],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(tabs[i].icon,
-                      size: 22,
-                      color: selected ? Colors.deepOrange.shade600 : Colors.grey.shade400),
-                    const SizedBox(height: 4),
-                    Text(tabs[i].label,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                        color: selected ? Colors.deepOrange.shade600 : Colors.grey.shade400,
-                      )),
-                    if (selected)
-                      Container(
-                        margin: const EdgeInsets.only(top: 4),
-                        height: 2,
-                        width: 20,
-                        decoration: BoxDecoration(
-                          color: Colors.deepOrange.shade400,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }),
-      ),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(texto, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+            Text('S/ ${total.toStringAsFixed(2)}',
+                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
+          ]),
+        ),
+        if (boton != null) boton,
+      ]),
     );
   }
 
-  Widget _buildTabContent(String estado) {
-    switch (_tabIndex) {
-      case 0:
-        // PEDIDO — Stock & production management
-        return SeccionAtencionWidget(
-          pedido: widget.pedido,
-          onStockActualizado: widget.onActualizado,
-        );
+  Widget _botonBarra(String texto, VoidCallback? onTap) => FilledButton(
+        onPressed: onTap,
+        style: FilledButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: PedidoEstilo.azul,
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        child: _actualizando
+            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+            : Text(texto),
+      );
 
-      case 1:
-        // ENTREGA — Delivery info + QR tracking
-        return _buildTabEntrega();
-
-      case 2:
-        // PAGO — Payment status + evidences + WhatsApp
-        return Column(
-          children: [
-            SeccionPagoWidget(
-              pedido: widget.pedido,
-              estadoPago: _estadoPago,
-              montoPagado: _montoPagado,
-              pagos: _pagos,
-              evidencias: _evidencias,
-              actualizando: _actualizando,
-              subiendoEvidencia: _subiendoEvidencia,
-              onCambiarEstadoPago: _cambiarEstadoPago,
-              onAgregarComprobante: _agregarEvidencia,
-              onEliminarPago: _eliminarPago,
-              onEliminarEvidencia: _eliminarEvidencia,
-              onRegistrarPago: _registrarPagoConComprobante,
-            ),
-            if ((widget.pedido['whatsapp'] ?? '').toString().isNotEmpty) ...[
-              const SizedBox(height: 16),
-              _buildBotonWhatsApp(),
+  /// Confirma el paso siguiente antes de cambiar el estado (el mismo cambio que hace el menu ⋮).
+  void _confirmarAvance(String estado, String siguiente, double falta, bool pagado) {
+    final cliente = (widget.pedido['cliente'] ?? 'el cliente').toString();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(
+                  child: Text(PedidoEstilo.accion(estado) ?? '',
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: PedidoEstilo.tinta))),
+              IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close), tooltip: 'Cerrar'),
+            ]),
+            Text(
+                'El pedido de $cliente pasa de ${PedidoEstilo.nombreEstado(estado)} a ${PedidoEstilo.nombreEstado(siguiente)}.',
+                style: const TextStyle(fontSize: 15, color: PedidoEstilo.tinta)),
+            if (!pagado && falta > 0) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: const Color(0xFFFFF4E5), borderRadius: BorderRadius.circular(12)),
+                child: Text('Todavía falta cobrar S/ ${falta.toStringAsFixed(2)}.',
+                    style: const TextStyle(fontSize: 14, color: Color(0xFF8A5300))),
+              ),
             ],
-          ],
-        );
-
-      default:
-        return const SizedBox.shrink();
-    }
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _cambiarEstado(siguiente);
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: PedidoEstilo.azul,
+                  minimumSize: const Size(0, 52),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+                child: Text(PedidoEstilo.accion(estado) ?? ''),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
   }
 
   Future<void> _abrirEditarEntrega(String pedidoId) async {
@@ -1400,7 +1557,8 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
       widget.pedido['empresaEnvio'] = actual['courier'] ?? '';
       widget.pedido['agenciaEnvio'] = ag?['nombre'] ?? '';
       widget.pedido['agenciaDireccion'] = ag?['direccion'] ?? '';
-      widget.pedido['agenciaCiudad'] = [ag?['distrito'], ag?['departamento']].where((e) => (e ?? '').toString().isNotEmpty).join(', ');
+      widget.pedido['agenciaCiudad'] =
+          [ag?['distrito'], ag?['departamento']].where((e) => (e ?? '').toString().isNotEmpty).join(', ');
       widget.pedido['costoEnvio'] = nuevo;
       widget.pedido['total'] = oldTotal - oldCosto + nuevo;
       _delivery = null; // the order's own data is now the newest
@@ -1415,44 +1573,51 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
     // ── Preferir datos de la hoja Delivery, fallback al pedido ──────────────
     final d = _delivery; // puede ser null si aún no cargó o no tiene registro
 
-    final tipoEnvio    = (d?['tipoEnvio']        ?? widget.pedido['tipoEnvio']    ?? '').toString().toUpperCase();
-    final empresaEnvio = (d?['empresaEnvio']      ?? widget.pedido['empresaEnvio'] ?? '').toString();
+    final tipoEnvio = (d?['tipoEnvio'] ?? widget.pedido['tipoEnvio'] ?? '').toString().toUpperCase();
+    final empresaEnvio = (d?['empresaEnvio'] ?? widget.pedido['empresaEnvio'] ?? '').toString();
     // Agencia elegida en Editar entrega (24 Dec 2026)
-    final agenciaEnvio     = (widget.pedido['agenciaEnvio'] ?? '').toString();
+    final agenciaEnvio = (widget.pedido['agenciaEnvio'] ?? '').toString();
     final agenciaDireccion = (widget.pedido['agenciaDireccion'] ?? '').toString();
-    final agenciaCiudad    = (widget.pedido['agenciaCiudad'] ?? '').toString();
-    final estadoPedido     = (widget.pedido['estado'] ?? '').toString().toUpperCase();
-    final puedeEditar      = !['COMPLETADO', 'CANCELADO', 'ENTREGADO'].contains(estadoPedido);
-    final estadoDel    = (d?['estadoDelivery']    ?? '').toString();
+    final agenciaCiudad = (widget.pedido['agenciaCiudad'] ?? '').toString();
+    final estadoPedido = (widget.pedido['estado'] ?? '').toString().toUpperCase();
+    final puedeEditar = !['COMPLETADO', 'CANCELADO', 'ENTREGADO'].contains(estadoPedido);
+    final estadoDel = (d?['estadoDelivery'] ?? '').toString();
 
     // Origen
-    final origenNombre    = (d?['origenNombre']    ?? widget.businessName ?? ApiService.businessName).toString();
+    final origenNombre = (d?['origenNombre'] ?? widget.businessName ?? ApiService.businessName).toString();
     final origenDireccion = (d?['origenDireccion'] ?? ApiService.businessDireccion).toString();
-    final origenCiudad    = (d?['origenCiudad']    ?? ApiService.businessCiudad).toString();
+    final origenCiudad = (d?['origenCiudad'] ?? ApiService.businessCiudad).toString();
 
     // Destino — para recojo en tienda (pickup) usar pickupName/pickupAddress
-    final destinoNombre    = ([
-      d?['destinoNombre'],
-      widget.pedido['pickupName'],
-      widget.pedido['cliente'],
-    ].firstWhere((v) => v != null && v.toString().isNotEmpty, orElse: () => '') ?? '').toString();
+    final destinoNombre = ([
+              d?['destinoNombre'],
+              widget.pedido['pickupName'],
+              widget.pedido['cliente'],
+            ].firstWhere((v) => v != null && v.toString().isNotEmpty, orElse: () => '') ??
+            '')
+        .toString();
     final destinoReferencia = (d?['referencia'] ?? widget.pedido['referencia'] ?? '').toString();
     // Use delivery record value only when non-empty, fallback to order's shipping address fields
     final destinoDireccion = ([
-      d?['destinoDireccion'],
-      widget.pedido['pickupAddress'],
-      widget.pedido['direccion'],
-    ].firstWhere((v) => v != null && v.toString().isNotEmpty, orElse: () => '') ?? '').toString();
-    final destinoCiudad    = ([
-      d?['destinoCiudad'],
-      widget.pedido['pickupCiudad'],
-      [widget.pedido['ciudad'] ?? '', widget.pedido['departamento'] ?? ''].where((e) => e.isNotEmpty).join(', '),
-    ].firstWhere((v) => v != null && v.toString().isNotEmpty, orElse: () => '') ?? '').toString();
+              d?['destinoDireccion'],
+              widget.pedido['pickupAddress'],
+              widget.pedido['direccion'],
+            ].firstWhere((v) => v != null && v.toString().isNotEmpty, orElse: () => '') ??
+            '')
+        .toString();
+    final destinoCiudad = ([
+              d?['destinoCiudad'],
+              widget.pedido['pickupCiudad'],
+              [widget.pedido['ciudad'] ?? '', widget.pedido['departamento'] ?? '']
+                  .where((e) => e.isNotEmpty)
+                  .join(', '),
+            ].firstWhere((v) => v != null && v.toString().isNotEmpty, orElse: () => '') ??
+            '')
+        .toString();
 
     final pedidoId = widget.pedido['id']?.toString() ?? '';
-    final bizId    = widget.pedido['businessId']?.toString()
-                   ?? widget.pedido['negocioId']?.toString()
-                   ?? ApiService.businessId;
+    final bizId =
+        widget.pedido['businessId']?.toString() ?? widget.pedido['negocioId']?.toString() ?? ApiService.businessId;
     final trackUrl = 'https://apartalo-core-9d633cdb9e1a.herokuapp.com/track/$bizId/$pedidoId';
     final hasTrack = pedidoId.isNotEmpty && bizId.isNotEmpty;
 
@@ -1468,7 +1633,6 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
 
     return Column(
       children: [
-
         // ── Información de entrega ──
         Container(
           padding: const EdgeInsets.all(16),
@@ -1482,21 +1646,20 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
             children: [
               // Header con tipo de envío y estado delivery
               Row(children: [
-                Icon(Icons.local_shipping_outlined, size: 18, color: Colors.blue.shade600),
+                const Icon(Icons.local_shipping_outlined, size: 20, color: PedidoEstilo.azul),
                 const SizedBox(width: 8),
-                Text('Información de entrega',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Colors.blue.shade700)),
+                const Text('Entrega',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17, color: PedidoEstilo.tinta)),
+                if (tipoEnvio.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  etiquetaPedido(tipoEnvio, _colorTipoEnvio(tipoEnvio)),
+                ],
                 const Spacer(),
-                if (tipoEnvio.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: _colorTipoEnvio(tipoEnvio).withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(tipoEnvio,
-                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
-                          color: _colorTipoEnvio(tipoEnvio))),
+                if (puedeEditar && pedidoId.isNotEmpty)
+                  TextButton.icon(
+                    onPressed: () => _abrirEditarEntrega(pedidoId),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('Editar'),
                   ),
               ]),
 
@@ -1514,8 +1677,8 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                     Icon(_iconEstadoDelivery(estadoDel), size: 12, color: _colorEstadoDelivery(estadoDel)),
                     const SizedBox(width: 5),
                     Text(estadoDel.replaceAll('_', ' '),
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
-                          color: _colorEstadoDelivery(estadoDel))),
+                        style: TextStyle(
+                            fontSize: 11, fontWeight: FontWeight.w700, color: _colorEstadoDelivery(estadoDel))),
                   ]),
                 ),
               ],
@@ -1550,7 +1713,9 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                   iconColor: Colors.teal.shade600,
                   bgColor: Colors.teal.shade50,
                   label: 'PUNTO DE RECOJO',
-                  name: destinoNombre.isNotEmpty ? destinoNombre : (destinoDireccion.isNotEmpty ? destinoDireccion : 'Sin dirección'),
+                  name: destinoNombre.isNotEmpty
+                      ? destinoNombre
+                      : (destinoDireccion.isNotEmpty ? destinoDireccion : 'Sin dirección'),
                   addr: '',
                   city: destinoCiudad,
                 )
@@ -1562,7 +1727,9 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                   label: 'AGENCIA COURIER',
                   name: agenciaEnvio.isNotEmpty
                       ? '${empresaEnvio.isNotEmpty ? '$empresaEnvio · ' : ''}$agenciaEnvio'
-                      : (empresaEnvio.isNotEmpty ? empresaEnvio : (destinoNombre.isNotEmpty ? destinoNombre : 'Courier')),
+                      : (empresaEnvio.isNotEmpty
+                          ? empresaEnvio
+                          : (destinoNombre.isNotEmpty ? destinoNombre : 'Courier')),
                   addr: agenciaEnvio.isNotEmpty ? agenciaDireccion : destinoDireccion,
                   city: agenciaEnvio.isNotEmpty ? agenciaCiudad : destinoCiudad,
                 )
@@ -1572,7 +1739,9 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                   iconColor: Colors.green.shade600,
                   bgColor: Colors.green.shade50,
                   label: 'DESTINO',
-                  name: destinoNombre.isNotEmpty ? destinoNombre : (destinoDireccion.isNotEmpty ? destinoDireccion : 'Sin dirección'),
+                  name: destinoNombre.isNotEmpty
+                      ? destinoNombre
+                      : (destinoDireccion.isNotEmpty ? destinoDireccion : 'Sin dirección'),
                   addr: destinoNombre.isNotEmpty ? destinoDireccion : '',
                   city: destinoCiudad,
                 ),
@@ -1598,117 +1767,126 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                 ),
               ],
 
-              if (puedeEditar && pedidoId.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () => _abrirEditarEntrega(pedidoId),
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    label: const Text('Editar entrega'),
+              // ── Seguimiento para el cliente (diseño 24 dic 2026: abre una hoja con el QR, el link y Abrir página) ──
+              if (hasTrack) ...[
+                const SizedBox(height: 12),
+                Material(
+                  color: PedidoEstilo.fondo,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _abrirSeguimiento(trackUrl),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                      child: Row(children: [
+                        Icon(Icons.qr_code_2_rounded, size: 20, color: PedidoEstilo.tinta),
+                        SizedBox(width: 10),
+                        Expanded(
+                            child: Text('Seguimiento para el cliente',
+                                style:
+                                    TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: PedidoEstilo.tinta))),
+                        Icon(Icons.chevron_right, color: PedidoEstilo.gris),
+                      ]),
+                    ),
                   ),
                 ),
               ],
-
             ],
           ),
         ),
+      ],
+    );
+  }
 
-        // ── Seguimiento QR ──
-        if (hasTrack) ...[
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.grey.shade200),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(children: [
-                  Icon(Icons.qr_code_2_rounded, size: 18, color: Colors.grey.shade700),
-                  const SizedBox(width: 8),
-                  Text('Seguimiento del pedido',
+  /// La hoja "Seguimiento para el cliente": el mismo QR, link y botón Abrir página de antes.
+  void _abrirSeguimiento(String trackUrl) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Icon(Icons.qr_code_2_rounded, size: 18, color: Colors.grey.shade700),
+                const SizedBox(width: 8),
+                Text('Seguimiento del pedido',
                     style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Colors.grey.shade800)),
-                ]),
-                const SizedBox(height: 4),
-                Text('El cliente puede escanear este QR para ver el estado en tiempo real.',
+              ]),
+              const SizedBox(height: 4),
+              Text('El cliente puede escanear este QR para ver el estado en tiempo real.',
                   style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
-                const SizedBox(height: 14),
+              const SizedBox(height: 14),
 
-                // QR + info lateral
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    // QR code
-                    Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.grey.shade200),
-                      ),
-                      child: QrImageView(
-                        data: trackUrl,
-                        version: QrVersions.auto,
-                        size: 110,
-                        padding: const EdgeInsets.all(8),
-                        backgroundColor: Colors.white,
-                      ),
+              // QR + info lateral
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  // QR code
+                  Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.grey.shade200),
                     ),
-                    const SizedBox(width: 14),
+                    child: QrImageView(
+                      data: trackUrl,
+                      version: QrVersions.auto,
+                      size: 110,
+                      padding: const EdgeInsets.all(8),
+                      backgroundColor: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
 
-                    // URL + botón abrir
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Link de seguimiento',
-                            style: TextStyle(fontSize: 11, color: Colors.grey.shade500,
-                                fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 4),
-                          Text(trackUrl,
-                            style: TextStyle(fontSize: 10, color: Colors.grey.shade600,
-                                height: 1.4),
+                  // URL + botón abrir
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Link de seguimiento',
+                            style: TextStyle(fontSize: 11, color: Colors.grey.shade500, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 4),
+                        Text(trackUrl,
+                            style: TextStyle(fontSize: 10, color: Colors.grey.shade600, height: 1.4),
                             maxLines: 3,
                             overflow: TextOverflow.ellipsis),
-                          const SizedBox(height: 10),
-                          GestureDetector(
-                            onTap: () async {
-                              final uri = Uri.parse(trackUrl);
-                              if (await canLaunchUrl(uri)) {
-                                await launchUrl(uri, mode: LaunchMode.externalApplication);
-                              }
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                              decoration: BoxDecoration(
-                                color: Colors.blue.shade600,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.open_in_new, size: 14, color: Colors.white),
-                                  const SizedBox(width: 6),
-                                  const Text('Abrir página',
-                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
-                                        color: Colors.white)),
-                                ],
-                              ),
+                        const SizedBox(height: 10),
+                        GestureDetector(
+                          onTap: () async {
+                            final uri = Uri.parse(trackUrl);
+                            if (await canLaunchUrl(uri)) {
+                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.shade600,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.open_in_new, size: 14, color: Colors.white),
+                                const SizedBox(width: 6),
+                                const Text('Abrir página',
+                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ],
-            ),
+                  ),
+                ],
+              ),
+            ],
           ),
-        ],
-
-      ],
+        ),
+      ),
     );
   }
 
@@ -1721,15 +1899,14 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
     String? grindSeleccionado = grindActual.isNotEmpty ? grindActual : null;
 
     final moliendaRaw = producto['molienda'];
-    final opcionesGrind = moliendaRaw is List
-        ? moliendaRaw.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
-        : <String>[];
+    final opcionesGrind =
+        moliendaRaw is List ? moliendaRaw.map((e) => e.toString()).where((e) => e.isNotEmpty).toList() : <String>[];
 
     String _grindLabel(String g) => switch (g) {
           'ground' => 'Molido',
-          'whole'  => 'Grano',
-          'green'  => 'Verde',
-          _        => g,
+          'whole' => 'Grano',
+          'green' => 'Verde',
+          _ => g,
         };
 
     bool _saving = false;
@@ -1754,7 +1931,8 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                 // Handle
                 Center(
                   child: Container(
-                    width: 40, height: 4,
+                    width: 40,
+                    height: 4,
                     decoration: BoxDecoration(
                       color: Colors.grey.shade300,
                       borderRadius: BorderRadius.circular(2),
@@ -1763,50 +1941,40 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                 ),
                 const SizedBox(height: 16),
                 Text(nombre,
-                    style: const TextStyle(
-                        fontSize: 15, fontWeight: FontWeight.bold),
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis),
                 Text('S/ ${precio.toStringAsFixed(2)} c/u',
-                    style:
-                        TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
                 const SizedBox(height: 20),
 
                 // Cantidad
                 Text('Cantidad',
-                    style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.grey.shade700)),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.grey.shade700)),
                 const SizedBox(height: 10),
                 Row(
                   children: [
                     _stepBtn(
                       icon: Icons.remove,
-                      onTap: cantidad > 1
-                          ? () => setS(() => cantidad = redondearCantidad(cantidad - 1))
-                          : null,
+                      onTap: cantidad > 1 ? () => setS(() => cantidad = redondearCantidad(cantidad - 1)) : null,
                     ),
                     const SizedBox(width: 8),
                     GestureDetector(
                       onTap: () async {
-                        final v = await pedirCantidad(ctx, titulo: nombre.toString(), actual: cantidad, porKilo: porKilo);
+                        final v =
+                            await pedirCantidad(ctx, titulo: nombre.toString(), actual: cantidad, porKilo: porKilo);
                         if (v != null) setS(() => cantidad = v);
                       },
                       child: Container(
                         constraints: const BoxConstraints(minWidth: 56),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 10),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                         decoration: BoxDecoration(
                           color: Colors.blue.shade50,
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(porKilo ? '${textoCantidad(cantidad)} kg' : textoCantidad(cantidad),
                             textAlign: TextAlign.center,
-                            style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.blue.shade700)),
+                            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.blue.shade700)),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -1817,10 +1985,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                     const Spacer(),
                     Text(
                       'S/ ${(precio * cantidad).toStringAsFixed(2)}',
-                      style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.green.shade700),
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.green.shade700),
                     ),
                   ],
                 ),
@@ -1829,10 +1994,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                 if (opcionesGrind.length > 1) ...[
                   const SizedBox(height: 20),
                   Text('Tipo de proceso',
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.grey.shade700)),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.grey.shade700)),
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
@@ -1841,25 +2003,17 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                       return GestureDetector(
                         onTap: () => setS(() => grindSeleccionado = g),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 10),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                           decoration: BoxDecoration(
-                            color: sel
-                                ? Colors.brown.shade600
-                                : Colors.brown.shade50,
+                            color: sel ? Colors.brown.shade600 : Colors.brown.shade50,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                              color: sel
-                                  ? Colors.brown.shade600
-                                  : Colors.brown.shade200,
+                              color: sel ? Colors.brown.shade600 : Colors.brown.shade200,
                             ),
                           ),
                           child: Text(_grindLabel(g),
                               style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: sel
-                                      ? Colors.white
-                                      : Colors.brown.shade700)),
+                                  fontWeight: FontWeight.w600, color: sel ? Colors.white : Colors.brown.shade700)),
                         ),
                       );
                     }).toList(),
@@ -1875,12 +2029,9 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
                       backgroundColor: Colors.blue.shade700,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    child: const Text('Guardar cambios',
-                        style: TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.bold)),
+                    child: const Text('Guardar cambios', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                   ),
                 ),
               ],
@@ -1911,9 +2062,8 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
       // Actualizar localmente
       setState(() {
         final idx = _productosEnriquecidos?.indexWhere(
-          (p) => p == producto ||
-              (p['presentacionId'] == producto['presentacionId'] &&
-                  p['codigo'] == producto['codigo']),
+          (p) =>
+              p == producto || (p['presentacionId'] == producto['presentacionId'] && p['codigo'] == producto['codigo']),
         );
         if (idx != null && idx >= 0 && _productosEnriquecidos != null) {
           final nuevoPrecio = precio;
@@ -1924,8 +2074,8 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
             if (grindSeleccionado != null) 'grind': grindSeleccionado,
           };
           // Recalcular total del pedido localmente
-          final nuevoSubtotal = _productosEnriquecidos!
-              .fold(0.0, (s, p) => s + ((p['subtotal'] as num?)?.toDouble() ?? 0));
+          final nuevoSubtotal =
+              _productosEnriquecidos!.fold(0.0, (s, p) => s + ((p['subtotal'] as num?)?.toDouble() ?? 0));
           final costoEnvio = (widget.pedido['costoEnvio'] ?? 0).toDouble();
           // El descuento se mantiene (7 dic 2026), nunca más que los productos.
           final descuento = (widget.pedido['descuento'] as num? ?? 0).toDouble();
@@ -1951,16 +2101,9 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
           decoration: BoxDecoration(
             color: onTap != null ? Colors.blue.shade50 : Colors.grey.shade100,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-                color: onTap != null
-                    ? Colors.blue.shade200
-                    : Colors.grey.shade200),
+            border: Border.all(color: onTap != null ? Colors.blue.shade200 : Colors.grey.shade200),
           ),
-          child: Icon(icon,
-              size: 20,
-              color: onTap != null
-                  ? Colors.blue.shade700
-                  : Colors.grey.shade400),
+          child: Icon(icon, size: 20, color: onTap != null ? Colors.blue.shade700 : Colors.grey.shade400),
         ),
       );
 
@@ -1979,8 +2122,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
           child: Row(children: [
             Text('Subtotal', style: TextStyle(fontSize: 13, color: Colors.grey.shade500)),
             const Spacer(),
-            Text('S/ ${subtotal.toStringAsFixed(2)}',
-                style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
+            Text('S/ ${subtotal.toStringAsFixed(2)}', style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
           ]),
         ),
         // Descuento: información, una línea discreta como el subtotal (no es un botón).
@@ -2009,54 +2151,31 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
         ],
         const SizedBox(height: 8),
 
-        // Delivery — tarjeta tappable grande
-        GestureDetector(
+        // Delivery: se toca para cambiar el costo (como antes); diseño 24 dic 2026: una línea con lápiz
+        InkWell(
           onTap: _editarCostoDelivery,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              color: Colors.blue.shade50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.blue.shade100),
-            ),
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
             child: Row(children: [
-              Icon(Icons.local_shipping_outlined, size: 20, color: Colors.blue.shade600),
-              const SizedBox(width: 10),
-              Text('Delivery',
-                  style: TextStyle(fontSize: 14, color: Colors.blue.shade700, fontWeight: FontWeight.w500)),
+              Text('Delivery', style: TextStyle(fontSize: 13, color: Colors.grey.shade500)),
               const Spacer(),
-              Text('S/ ${costoEnvio.toStringAsFixed(2)}',
-                  style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: costoEnvio > 0 ? Colors.blue.shade700 : Colors.grey.shade400)),
-              const SizedBox(width: 10),
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: Colors.blue.shade100,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(Icons.edit_outlined, size: 16, color: Colors.blue.shade700),
-              ),
+              Text('S/ ${costoEnvio.toStringAsFixed(2)}', style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
+              const SizedBox(width: 8),
+              const Icon(Icons.edit_outlined, size: 16, color: PedidoEstilo.azul),
             ]),
           ),
         ),
-        const SizedBox(height: 12),
+        const Divider(height: 16, color: PedidoEstilo.borde),
 
-        // Total — caja azul grande (igual que antes)
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [Colors.blue.shade700, Colors.blue.shade900]),
-            borderRadius: BorderRadius.circular(12),
-          ),
+        // Total: información, una línea en negrita (no una caja que parezca botón)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(children: [
-            const Text('Total',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
+            const Text('Total', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: PedidoEstilo.tinta)),
             const Spacer(),
             Text('S/ ${total.toStringAsFixed(2)}',
-                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: PedidoEstilo.tinta)),
           ]),
         ),
       ],
@@ -2074,7 +2193,9 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
         const Spacer(),
         Text(
           'S/ ${costoEnvio.toStringAsFixed(2)}',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold,
+          style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
               color: costoEnvio > 0 ? Colors.blue.shade700 : Colors.grey.shade400),
         ),
         const SizedBox(width: 8),
@@ -2108,8 +2229,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
             hintText: '0.00',
             filled: true,
             fillColor: Colors.grey.shade100,
-            border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
           ),
           onSubmitted: (_) => Navigator.pop(ctx, double.tryParse(ctrl.text) ?? 0),
         ),
@@ -2117,8 +2237,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, double.tryParse(ctrl.text) ?? 0),
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.blue.shade600, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.blue.shade600, foregroundColor: Colors.white),
             child: const Text('Guardar'),
           ),
         ],
@@ -2151,43 +2270,65 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
 
   Color _colorEstadoDelivery(String estado) {
     switch (estado.toUpperCase()) {
-      case 'INACTIVO':    return Colors.grey.shade500;
-      case 'DISPONIBLE':  return Colors.orange.shade600;
-      case 'ASIGNADO':    return Colors.blue.shade600;
-      case 'EN_CAMINO':   return Colors.indigo.shade600;
-      case 'ENTREGADO':   return Colors.green.shade600;
-      case 'CANCELADO':   return Colors.red.shade600;
-      default:            return Colors.grey.shade500;
+      case 'INACTIVO':
+        return Colors.grey.shade500;
+      case 'DISPONIBLE':
+        return Colors.orange.shade600;
+      case 'ASIGNADO':
+        return Colors.blue.shade600;
+      case 'EN_CAMINO':
+        return Colors.indigo.shade600;
+      case 'ENTREGADO':
+        return Colors.green.shade600;
+      case 'CANCELADO':
+        return Colors.red.shade600;
+      default:
+        return Colors.grey.shade500;
     }
   }
 
   IconData _iconEstadoDelivery(String estado) {
     switch (estado.toUpperCase()) {
-      case 'INACTIVO':    return Icons.pause_circle_outline;
-      case 'DISPONIBLE':  return Icons.check_circle_outline;
-      case 'ASIGNADO':    return Icons.person_pin_circle_outlined;
-      case 'EN_CAMINO':   return Icons.directions_bike_outlined;
-      case 'ENTREGADO':   return Icons.done_all;
-      case 'CANCELADO':   return Icons.cancel_outlined;
-      default:            return Icons.help_outline;
+      case 'INACTIVO':
+        return Icons.pause_circle_outline;
+      case 'DISPONIBLE':
+        return Icons.check_circle_outline;
+      case 'ASIGNADO':
+        return Icons.person_pin_circle_outlined;
+      case 'EN_CAMINO':
+        return Icons.directions_bike_outlined;
+      case 'ENTREGADO':
+        return Icons.done_all;
+      case 'CANCELADO':
+        return Icons.cancel_outlined;
+      default:
+        return Icons.help_outline;
     }
   }
 
   Color _colorTipoEnvio(String tipo) {
     switch (tipo) {
-      case 'LOCAL':    return Colors.blue.shade600;
-      case 'NACIONAL': return Colors.purple.shade600;
-      case 'SEDE':     return Colors.teal.shade600;
-      default:         return Colors.grey.shade600;
+      case 'LOCAL':
+        return Colors.blue.shade600;
+      case 'NACIONAL':
+        return Colors.purple.shade600;
+      case 'SEDE':
+        return Colors.teal.shade600;
+      default:
+        return Colors.grey.shade600;
     }
   }
 
   IconData _iconTipoEnvio(String tipo) {
     switch (tipo) {
-      case 'LOCAL':    return Icons.home_outlined;
-      case 'NACIONAL': return Icons.local_shipping_outlined;
-      case 'SEDE':     return Icons.store_mall_directory_outlined;
-      default:         return Icons.help_outline;
+      case 'LOCAL':
+        return Icons.home_outlined;
+      case 'NACIONAL':
+        return Icons.local_shipping_outlined;
+      case 'SEDE':
+        return Icons.store_mall_directory_outlined;
+      default:
+        return Icons.help_outline;
     }
   }
 
@@ -2204,7 +2345,8 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          width: 40, height: 40,
+          width: 40,
+          height: 40,
           decoration: BoxDecoration(color: bgColor, shape: BoxShape.circle),
           child: Icon(icon, size: 20, color: iconColor),
         ),
@@ -2214,20 +2356,17 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(label,
-                style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700,
-                    color: Colors.grey.shade500, letterSpacing: .8)),
+                  style: TextStyle(
+                      fontSize: 9, fontWeight: FontWeight.w700, color: Colors.grey.shade500, letterSpacing: .8)),
               const SizedBox(height: 2),
-              Text(name,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF111111))),
+              Text(name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF111111))),
               if (addr.isNotEmpty) ...[
                 const SizedBox(height: 2),
-                Text(addr,
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                Text(addr, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
               ],
               if (city.isNotEmpty) ...[
                 const SizedBox(height: 1),
-                Text(city,
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+                Text(city, style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
               ],
               const SizedBox(height: 4),
             ],
@@ -2243,13 +2382,13 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
     Color colorBoton = Colors.green;
     IconData iconoBoton = Icons.chat;
     String textoBoton = 'Enviar mensaje';
-    
+
     // Personalizar según el estado
     if (estado == 'COMPLETADO' && _estadoPago != EstadoPagoHelper.PAGADO) {
       colorBoton = Colors.orange;
       iconoBoton = Icons.payment;
       textoBoton = 'Recordar pago';
-      
+
       final diasSinPago = EstadoPagoHelper.calcularDiasSinPago(widget.pedido);
       if (diasSinPago > 7) {
         colorBoton = Colors.red;
@@ -2268,7 +2407,7 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
       iconoBoton = Icons.local_shipping;
       textoBoton = 'Seguimiento envío';
     }
-    
+
     return Material(
       color: colorBoton.withOpacity(0.1),
       borderRadius: BorderRadius.circular(12),
@@ -2350,7 +2489,8 @@ class _PdfLoadingDialog extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(
-              width: 48, height: 48,
+              width: 48,
+              height: 48,
               child: CircularProgressIndicator(
                 strokeWidth: 3,
                 valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF5C3317)),
@@ -2408,10 +2548,7 @@ class _PdfPreviewPageState extends State<_PdfPreviewPage> {
       backgroundColor: Colors.grey.shade100,
       appBar: AppBar(
         title: Text(widget.title,
-            style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF2D1A0E))),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF2D1A0E))),
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         iconTheme: const IconThemeData(color: Color(0xFF5C3317)),
@@ -2426,7 +2563,8 @@ class _PdfPreviewPageState extends State<_PdfPreviewPage> {
             child: _sharing
                 ? const Center(
                     child: SizedBox(
-                      width: 22, height: 22,
+                      width: 22,
+                      height: 22,
                       child: CircularProgressIndicator(
                         strokeWidth: 2.5,
                         valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF5C3317)),

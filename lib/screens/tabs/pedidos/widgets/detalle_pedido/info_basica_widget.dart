@@ -9,7 +9,20 @@ class InfoBasicaWidget extends StatefulWidget {
   /// Quién lo creó y por dónde (desde el 11 nov 2026): {origen: app|whatsapp, nombre, email}; null si no se sabe.
   final Map<String, dynamic>? creadoPor;
 
-  const InfoBasicaWidget({super.key, required this.pedido, this.creadoPor});
+  /// Diseño 24 dic 2026: las observaciones tienen su propia tarjeta y el historial abre en una hoja.
+  final bool conObservaciones;
+  final bool conHistorial;
+  /// Solo la línea de tiempo (la hoja "Historial de estados").
+  final bool soloHistorial;
+
+  const InfoBasicaWidget({
+    super.key,
+    required this.pedido,
+    this.creadoPor,
+    this.conObservaciones = true,
+    this.conHistorial = true,
+    this.soloHistorial = false,
+  });
 
   /// "Obed · Nuevo Pedido en la app", "El cliente, por el bot de WhatsApp", o null.
   static String? textoCreadoPor(Map<String, dynamic>? c) {
@@ -121,6 +134,9 @@ class _InfoBasicaWidgetState extends State<InfoBasicaWidget> {
     final fechaActualizacion = widget.pedido['fechaActualizacion']?.toString() ?? '';
     final estados            = _buildEstados();
     final creadoPor          = InfoBasicaWidget.textoCreadoPor(widget.creadoPor);
+    if (widget.soloHistorial) {
+      return estados.isEmpty ? const Text('Sin historial') : _buildTimeline(estados);
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -132,11 +148,11 @@ class _InfoBasicaWidgetState extends State<InfoBasicaWidget> {
           _buildInfoRow(Icons.update, 'Última actualización', fechaActualizacion),
         if (whatsapp.isNotEmpty && whatsapp != '000000000')
           _buildInfoRow(Icons.phone, 'WhatsApp', whatsapp),
-        if (observaciones.isNotEmpty)
+        if (widget.conObservaciones && observaciones.isNotEmpty)
           _buildInfoRow(Icons.notes, 'Observaciones', observaciones),
 
         // ── Historial colapsable ─────────────────────────────────
-        if (estados.isNotEmpty) ...[
+        if (widget.conHistorial && estados.isNotEmpty) ...[
           const SizedBox(height: 8),
           GestureDetector(
             onTap: () => setState(() => _historialVisible = !_historialVisible),

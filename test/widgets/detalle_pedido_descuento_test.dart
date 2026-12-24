@@ -69,8 +69,8 @@ void main() {
   // Pago (8 Dec 2026): what the customer chose at checkout on the web; before it said "Pagado con: cod".
   testWidgets('Pago shows Contra entrega, chosen on the web, and that it is charged on delivery', (tester) async {
     await abrir(tester, pedido(metodo: 'cod'));
+    // Since 24 Dec 2026 the detail is one screen with no tabs: Pago is a section further down.
     await http.runWithClient(() async {
-      await tester.tap(find.text('PAGO'));
       await tester.pumpAndSettle();
     }, () => MockClient((req) async => http.Response(jsonEncode({}), 200)));
     expect(find.textContaining('Eligió en la web: Contra entrega', findRichText: true), findsOneWidget);

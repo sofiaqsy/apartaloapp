@@ -6,12 +6,15 @@ class ListaProductosWidget extends StatelessWidget {
   final List<Map<String, dynamic>> productos;
   final bool editable;
   final void Function(Map<String, dynamic> producto)? onEditTap;
+  /// false inside the order detail card (24 Dec 2026), where the card shows the title.
+  final bool conTitulo;
 
   const ListaProductosWidget({
     super.key,
     required this.productos,
     this.editable = false,
     this.onEditTap,
+    this.conTitulo = true,
   });
 
   // Agrupa items con el mismo producto+presentación+grind, sumando cantidades
@@ -62,7 +65,7 @@ class ListaProductosWidget extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        if (conTitulo) Row(
           children: [
             const Text('Productos',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
@@ -71,7 +74,7 @@ class ListaProductosWidget extends StatelessWidget {
                 style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
           ],
         ),
-        const SizedBox(height: 12),
+        if (conTitulo) const SizedBox(height: 12),
         if (grupos.isEmpty)
           _buildEmptyState()
         else
